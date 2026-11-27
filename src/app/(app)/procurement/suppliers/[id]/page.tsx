@@ -9,7 +9,7 @@ import { isUuid } from "@/lib/format";
 import { docState, ratingsOf } from "@/lib/suppliers";
 import { LocalTime } from "@/components/datetime";
 import { ErrorNote, PageHead, Pill } from "@/components/ui";
-import { decideCategoryAction, reviewDocumentAction, setStatusAction } from "../actions";
+import { decideCategoryAction, linkSupplierAction, reviewDocumentAction, setStatusAction, unlinkSupplierAction } from "../actions";
 
 export const metadata = { title: "Supplier" };
 
@@ -33,6 +33,7 @@ export default async function SupplierProfilePage({ params, searchParams }: { pa
     db.select({ u: schema.users }).from(schema.memberships).innerJoin(schema.users, eq(schema.users.id, schema.memberships.userId))
       .where(and(eq(schema.memberships.companyId, ctx.company.id), eq(schema.memberships.partnerId, id))),
   ]);
+  const [linked] = p.linkedCompanyId ? await db.select({ name: schema.companies.name }).from(schema.companies).where(eq(schema.companies.id, p.linkedCompanyId)) : [];
   const avg = (await ratingsOf(db, [id])).get(id);
   const write = ctx.can("procurement", "write");
   const status = p.supplierStatus ?? "approved";
@@ -71,6 +72,32 @@ export default async function SupplierProfilePage({ params, searchParams }: { pa
             </div>
           </form>
         ) : null}
+      </div>
+
+      <div className="panel stack" id="tagpilot-link">
+        <h2>{t("lnk_title")}</h2>
+        {linked ? (
+          <>
+            <div><Pill kind="approved">{t("lnk_linked")}</Pill> <strong>{linked.name}</strong></div>
+            <div className="small muted">{t("lnk_linked_help")}</div>
+            {write ? (
+              <form action={unlinkSupplierAction}>
+                <input type="hidden" name="partnerId" value={p.id} />
+                <button type="submit" className="btn danger">{t("lnk_unlink")}</button>
+              </form>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <div className="small muted">{t("lnk_help")}</div>
+            {write ? (
+              <form action={linkSupplierAction}>
+                <input type="hidden" name="partnerId" value={p.id} />
+                <button type="submit" className="btn primary" disabled={!p.tin}>{t("lnk_link")}</button>
+              </form>
+            ) : null}
+          </>
+        )}
       </div>
 
       <div className="panel stack" id="documents">

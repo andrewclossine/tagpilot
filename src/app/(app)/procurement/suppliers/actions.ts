@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { requireWrite } from "@/lib/auth";
 import { fail } from "@/lib/actions";
@@ -77,6 +77,51 @@ export async function setStatusAction(fd: FormData) {
   revalidatePath(profile(id));
   revalidatePath(REG);
   redirect(profile(id));
+}
+
+/**
+ * Links this supplier to the organisation on TAGPILOT with the same TIN, so it sees, in its own workspace, the
+ * purchase orders, contracts and documents issued to it. Only one organisation may match, and only one supplier
+ * record of this organisation may point to it.
+ */
+export async function linkSupplierAction(fd: FormData) {
+  const ctx = await requireWrite("procurement");
+  const id = str(fd, "partnerId");
+  try {
+    if (!isUuid(id)) throw new UserError("err_not_found");
+    const db = await getDb();
+    const [p] = await db.select().from(schema.partners).where(and(eq(schema.partners.id, id), eq(schema.partners.companyId, ctx.company.id)));
+    if (!p || p.kind === "customer") throw new UserError("err_not_found");
+    const tin = p.tin.replace(/\s+/g, "").toUpperCase();
+    if (!tin) throw new UserError("err_link_no_tin");
+    const matches = await db.select({ id: schema.companies.id, name: schema.companies.name }).from(schema.companies)
+      .where(and(sql`upper(replace(${schema.companies.tin}, ' ', '')) = ${tin}`, ne(schema.companies.id, ctx.company.id))).limit(2);
+    if (!matches.length) throw new UserError("err_link_none");
+    if (matches.length > 1) throw new UserError("err_link_many");
+    const [taken] = await db.select({ id: schema.partners.id }).from(schema.partners)
+      .where(and(eq(schema.partners.companyId, ctx.company.id), eq(schema.partners.linkedCompanyId, matches[0].id), ne(schema.partners.id, id)));
+    if (taken) throw new UserError("err_link_taken");
+    await db.update(schema.partners).set({ linkedCompanyId: matches[0].id }).where(and(eq(schema.partners.id, id), isNull(schema.partners.linkedCompanyId)));
+    await audit(db, ctx.company.id, ctx.user.id, "link", "partner", p.name, { company: matches[0].name });
+  } catch (e) { fail(e, profile(id)); }
+  revalidatePath(profile(id));
+  redirect(`${profile(id)}#tagpilot-link`);
+}
+
+/** Undoes the link: the organisation no longer sees what is issued to this supplier from now on. */
+export async function unlinkSupplierAction(fd: FormData) {
+  const ctx = await requireWrite("procurement");
+  const id = str(fd, "partnerId");
+  try {
+    if (!isUuid(id)) throw new UserError("err_not_found");
+    const db = await getDb();
+    const [p] = await db.select().from(schema.partners).where(and(eq(schema.partners.id, id), eq(schema.partners.companyId, ctx.company.id)));
+    if (!p) throw new UserError("err_not_found");
+    await db.update(schema.partners).set({ linkedCompanyId: null }).where(eq(schema.partners.id, id));
+    await audit(db, ctx.company.id, ctx.user.id, "unlink", "partner", p.name);
+  } catch (e) { fail(e, profile(id)); }
+  revalidatePath(profile(id));
+  redirect(`${profile(id)}#tagpilot-link`);
 }
 
 export async function decideCategoryAction(fd: FormData) {

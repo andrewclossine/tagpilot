@@ -31,6 +31,7 @@ export function appWorkspaces(ctx: Ctx, t: T): (Workspace & { key: AppKey })[] {
     ...link("bidding", "/adverts", t("nav_adverts")),
     ...link("bidding", "/my-bids", t("nav_my_bids")),
     ...link("bidding", "/my-contracts", t("nav_my_contracts")),
+    ...link("bidding", "/my-orders", t("nav_my_orders")),
   ];
   const all: (Workspace & { key: AppKey })[] = [
     {
