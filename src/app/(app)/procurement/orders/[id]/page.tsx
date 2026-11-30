@@ -6,10 +6,11 @@ import { requireView } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
 import { sp, type SearchParams } from "@/lib/actions";
 import { isUuid, round2 } from "@/lib/format";
-import { orderProgress, statusOf } from "@/lib/purchase-orders";
+import { orderProgress, poSignatures, signStage, statusOf } from "@/lib/purchase-orders";
+import { LocalTime } from "@/components/datetime";
 import { ConfirmButton } from "@/components/editors";
 import { ErrorNote, PageHead, Pill } from "@/components/ui";
-import { closeOrder, deleteOrder, issueOrder, rateOrderAction, receiveOrder, voidOrderReceipt } from "../actions";
+import { closeOrder, deleteOrder, signOrder, rateOrderAction, receiveOrder, voidOrderReceipt } from "../actions";
 import { matchBill, receiptsOf, receivedByLine } from "@/lib/receipts";
 import { today } from "@/lib/format";
 import { OrderForm } from "../OrderForm";
@@ -30,7 +31,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const { o, vendor, project } = row;
   const lines = await db.select().from(schema.purchaseOrderLines).where(eq(schema.purchaseOrderLines.orderId, id)).orderBy(asc(schema.purchaseOrderLines.lineNo));
   const write = ctx.can("procurement", "write");
-  if (q("edit") && o.status === "draft" && write) {
+  const stage = signStage(o);
+  if (q("edit") && stage === "preparing" && write) {
     return (
       <div className="stack">
         <PageHead title={`${t("edit")}: ${o.number}`} />
@@ -51,6 +53,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const delivered = notes.some((n) => n.r.status === "received");
   const outstanding = (lineId: string, qty: number) => round2(qty - (got.get(lineId)?.accepted ?? 0));
   const lineOf = (lineId: string) => lines.find((l) => l.id === lineId);
+  const signs = await poSignatures(db, o);
   return (
     <div className="stack">
       <PageHead title={`${t("po_title")} ${o.number}`}>
@@ -80,13 +83,39 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         {o.notes ? <div style={{ whiteSpace: "pre-wrap" }}>{o.notes}</div> : null}
         {o.closeNote ? <div className="note info small">{o.closeNote}</div> : null}
       </div>
-      {write && o.status === "draft" ? (
-        <div className="panel row">
-          <form action={issueOrder}><input type="hidden" name="id" value={o.id} /><button type="submit" className="btn primary">{t("po_issue")}</button></form>
-          <Link className="btn" href={`/procurement/orders/${o.id}?edit=1`}>{t("edit")}</Link>
-          <form action={deleteOrder}><input type="hidden" name="id" value={o.id} /><ConfirmButton className="btn ghost danger" confirmLabel={t("confirm")}>{t("delete")}</ConfirmButton></form>
-        </div>
-      ) : null}
+      <div className="panel stack" id="signatures">
+        <h2>{t("po_signatures")}</h2>
+        {o.returnNote && stage === "preparing" ? <div className="note warn small" style={{ whiteSpace: "pre-wrap" }}>{t("po_returned")}: {o.returnNote}</div> : null}
+        <ol className="approvals">
+          {signs.map((s) => (
+            <li key={s.step} className={s.at ? "approved" : "pending"}>
+              <div className="row" style={{ gap: 8 }}>
+                <b style={{ flex: 1 }}>{t(`po_sig_${s.step}`)}</b>
+                <Pill kind={s.at ? "approved" : "submitted"}>{s.at ? t("po_signed") : t("rqstep_pending")}</Pill>
+              </div>
+              <div className="small">{s.name || <span className="muted">-</span>}{s.at ? <> · <LocalTime value={s.at.toISOString()} /></> : null}</div>
+              {s.note ? <div className="small muted" style={{ whiteSpace: "pre-wrap" }}>{s.note}</div> : null}
+            </li>
+          ))}
+        </ol>
+        {write && stage === "preparing" ? (
+          <div className="row" style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+            <form action={signOrder}><input type="hidden" name="id" value={o.id} /><input type="hidden" name="step" value="submit" /><button type="submit" className="btn primary">{t("po_submit")}</button></form>
+            <Link className="btn" href={`/procurement/orders/${o.id}?edit=1`}>{t("edit")}</Link>
+            <form action={deleteOrder}><input type="hidden" name="id" value={o.id} /><ConfirmButton className="btn ghost danger" confirmLabel={t("confirm")}>{t("delete")}</ConfirmButton></form>
+          </div>
+        ) : null}
+        {write && (stage === "to_check" || stage === "to_approve") ? (
+          <form action={signOrder} className="stack" style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+            <input type="hidden" name="id" value={o.id} />
+            <label className="f">{t("notes")}<textarea id="po-sign-note" name="note" rows={2} placeholder={t("rq_note_help")} /></label>
+            <div className="row">
+              <button type="submit" name="step" value={stage === "to_check" ? "check" : "approve"} className="btn primary">{t(stage === "to_check" ? "po_check" : "po_approve")}</button>
+              <button type="submit" name="step" value="return" className="btn danger">{t("po_return")}</button>
+            </div>
+          </form>
+        ) : null}
+      </div>
       {notes.length ? (
         <div className="panel stack" id="receipts">
           <h2>{t("grn_title")}</h2>

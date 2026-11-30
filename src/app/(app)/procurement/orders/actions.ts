@@ -6,7 +6,7 @@ import { requireWrite } from "@/lib/auth";
 import { fail } from "@/lib/actions";
 import { isIsoDate, isUuid, parseAmount, str, today } from "@/lib/format";
 import { UserError } from "@/lib/ledger";
-import { closePurchaseOrder, deletePurchaseOrder, issuePurchaseOrder, savePurchaseOrder } from "@/lib/purchase-orders";
+import { checkPurchaseOrder, closePurchaseOrder, deletePurchaseOrder, issuePurchaseOrder, returnPurchaseOrder, savePurchaseOrder, submitPurchaseOrder } from "@/lib/purchase-orders";
 import { receiveGoods, voidReceipt } from "@/lib/receipts";
 import { rateOrder } from "@/lib/suppliers";
 import { optionalUpload } from "@/lib/upload";
@@ -40,13 +40,21 @@ export async function saveOrder(fd: FormData) {
   redirect(`${BASE}/${saved}`);
 }
 
-export async function issueOrder(fd: FormData) {
+/** The three signatures of an order: submit (prepared by), check, approve (which issues it), or send it back. */
+export async function signOrder(fd: FormData) {
   const ctx = await requireWrite("procurement");
-  const id = str(fd, "id");
+  const id = str(fd, "id"), step = str(fd, "step"), note = str(fd, "note");
   try {
     if (!isUuid(id)) throw new UserError("err_not_found");
     const db = await getDb();
-    await db.transaction((tx) => issuePurchaseOrder(tx, ctx.company.id, ctx.user.id, id));
+    await db.transaction((tx) => {
+      const c = ctx.company.id, u = ctx.user.id;
+      if (step === "submit") return submitPurchaseOrder(tx, c, u, id);
+      if (step === "check") return checkPurchaseOrder(tx, c, u, id, note);
+      if (step === "approve") return issuePurchaseOrder(tx, c, u, id, note);
+      if (step === "return") return returnPurchaseOrder(tx, c, u, id, note);
+      throw new UserError("err_generic");
+    });
   } catch (e) { fail(e, `${BASE}/${id}`); }
   refresh();
   redirect(`${BASE}/${id}`);

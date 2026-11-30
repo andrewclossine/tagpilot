@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { getCtx } from "@/lib/auth";
-import { isUuid, money as fmtMoney } from "@/lib/format";
+import { isUuid, localDateTime, money as fmtMoney, timeZoneOf } from "@/lib/format";
+import { poSignatures } from "@/lib/purchase-orders";
 import { getI18n } from "@/lib/i18n";
 import { letterPdf } from "@/lib/pdf";
 import { printedCompany } from "@/lib/pdf-data";
@@ -22,6 +23,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { o, vendor, buyer } = row;
   const [project] = await db.select().from(schema.projects).where(eq(schema.projects.id, o.projectId));
   const lines = await db.select().from(schema.purchaseOrderLines).where(eq(schema.purchaseOrderLines.orderId, id)).orderBy(asc(schema.purchaseOrderLines.lineNo));
+  const tz = timeZoneOf(buyer.country);
+  const signatures = (await poSignatures(db, o)).map((s) => ({ label: t(`po_sig_${s.step}`), name: s.name, at: s.at ? localDateTime(s.at, tz) : "", note: s.note }));
   const amount = (n: number) => fmtMoney(n, lang, 2).replace(/[  ]/g, " ");
   const pdf = await letterPdf({
     company: await printedCompany({ company: buyer }), title: t("po_title"), footer: t("pdf_footer"), subject: `${t("supplier")}: ${vendor.name}`,
@@ -34,6 +37,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       ...(o.vat ? [["", "", t("vat"), amount(o.vat)]] : []),
       ["", "", `${t("total")} ${buyer.currency}`, amount(o.total)],
     ],
+    signatures, signLabel: t("po_sign_here"),
   });
   return new Response(new Uint8Array(pdf), {
     headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${o.number}.pdf"`, "Cache-Control": "private, no-store" },

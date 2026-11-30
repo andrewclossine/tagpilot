@@ -232,6 +232,8 @@ export function voucherPdf(d: VoucherPdfData): Promise<Buffer> {
 export type LetterPdfData = {
   company: Company; title: string; lines: [string, string][]; subject: string; addressee?: string; body: string; footer: string;
   columns?: { label: string; width: number; align?: "left" | "right" | "center" }[]; rows?: string[][];
+  /** Boxes at the end for the people who signed (a purchase order: prepared, checked, approved by), with a line to sign on. */
+  signatures?: { label: string; name: string; at: string; note?: string }[]; signLabel?: string;
 };
 
 /** A procurement document: the request for quotation or tender, an opening or evaluation record, a notification. */
@@ -242,6 +244,21 @@ export function letterPdf(d: LetterPdfData): Promise<Buffer> {
     doc.font("Helvetica-Bold").fontSize(12).fillColor(INK).text(d.subject, 50, doc.y, { width: 495 }).moveDown(0.8);
     if (d.body) doc.font("Helvetica").fontSize(10).fillColor(INK).text(d.body, 50, doc.y, { width: 495 }).moveDown(1);
     if (d.columns && d.rows?.length) table(doc, d.columns, d.rows);
+    if (d.signatures?.length) {
+      doc.moveDown(2);
+      if (doc.y > doc.page.height - 170) doc.addPage();
+      const y = doc.y, w = Math.floor(495 / d.signatures.length);
+      d.signatures.forEach((s, i) => {
+        const x = 50 + i * w;
+        doc.font("Helvetica-Bold").fontSize(8).fillColor(MUTED).text(s.label.toUpperCase(), x, y, { width: w - 12 });
+        doc.font("Helvetica").fontSize(9.5).fillColor(INK).text(s.name || " ", x, y + 14, { width: w - 12 });
+        doc.font("Helvetica").fontSize(8).fillColor(MUTED).text(s.at || " ", x, y + 28, { width: w - 12 });
+        if (s.note) doc.font("Helvetica-Oblique").fontSize(7.5).fillColor(MUTED).text(s.note, x, y + 40, { width: w - 12, height: 20, ellipsis: true });
+        doc.moveTo(x, y + 80).lineTo(x + w - 20, y + 80).lineWidth(0.5).strokeColor(LINE).stroke();
+        doc.font("Helvetica").fontSize(8).fillColor(MUTED).text(d.signLabel ?? "", x, y + 84, { width: w - 12 });
+      });
+      doc.x = 50; doc.y = y + 100;
+    }
     footer(doc, d.footer);
   });
 }

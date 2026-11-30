@@ -380,8 +380,15 @@ export const purchaseOrders = pgTable("purchase_orders", {
   subtotal: money("subtotal"),
   vat: money("vat"),
   total: money("total"),
+  // Signed in three steps, as a requisition is: prepared (submitted for checking), checked, then approved, which issues it.
   createdBy: uuid("created_by").references(() => users.id),
-  issuedBy: uuid("issued_by").references(() => users.id),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  checkedBy: uuid("checked_by").references(() => users.id),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  checkNote: text("check_note").notNull().default(""),
+  approveNote: text("approve_note").notNull().default(""),
+  returnNote: text("return_note").notNull().default(""), // why it was sent back to the person who prepared it
+  issuedBy: uuid("issued_by").references(() => users.id), // the approver
   issuedAt: timestamp("issued_at", { withTimezone: true }),
   createdAt: created(),
 }, (t) => [uniqueIndex("purchase_orders_company_number").on(t.companyId, t.number), index("purchase_orders_project").on(t.projectId)]);

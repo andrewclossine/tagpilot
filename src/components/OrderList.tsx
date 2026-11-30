@@ -3,7 +3,7 @@ import { desc, eq, and, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Ctx } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
-import { orderProgress, statusOf } from "@/lib/purchase-orders";
+import { orderProgress, signStage, statusOf } from "@/lib/purchase-orders";
 import { round2 } from "@/lib/format";
 import { Empty, Pill } from "./ui";
 
@@ -31,7 +31,7 @@ export async function OrderList({ ctx, base, issuedOnly }: { ctx: Ctx; base: str
             <td><Link className="rowlink" href={`${base}/${o.id}`}><code className="k">{o.number}</code></Link></td>
             <td style={{ whiteSpace: "nowrap" }}>{o.date}</td><td>{vendor}</td><td title={projectName}><code className="k">{project}</code></td>
             <td className="num">{money(o.subtotal, 2)}</td><td className="num">{money(billed, 2)}</td><td className="num">{money(o.status === "issued" ? round2(o.subtotal - billed) : 0, 2)}</td>
-            <td><Pill kind={PILL[status]}>{t(`po_st_${status}`)}</Pill></td>
+            <td><Pill kind={PILL[status]}>{t(`po_st_${status}`)}</Pill>{status === "draft" && signStage(o) !== "preparing" ? <div className="small muted">{t(`po_stage_${signStage(o) as "to_check"}`)}</div> : null}</td>
           </tr>
         );
       })}</tbody>
