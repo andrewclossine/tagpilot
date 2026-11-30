@@ -259,7 +259,7 @@ export type AiInfo = {
   newPartner?: { name: string; tin: string; kind: "customer" | "supplier" } | null;
 };
 
-export type EntrySource = "manual" | "ai" | "invoice" | "invoice_payment" | "bill" | "bill_payment" | "payroll" | "bank" | "reversal" | "voucher" | "receipt" | "check" | "deposit" | "transfer" | "fx" | "credit_note" | "expense" | "production";
+export type EntrySource = "manual" | "ai" | "invoice" | "invoice_payment" | "bill" | "bill_payment" | "payroll" | "bank" | "reversal" | "voucher" | "receipt" | "check" | "deposit" | "transfer" | "fx" | "credit_note" | "expense" | "production" | "delivery";
 
 export const journalEntries = pgTable("journal_entries", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -345,6 +345,7 @@ export const invoices = pgTable("invoices", {
   sentTo: text("sent_to").notNull().default(""),
   remindedAt: timestamp("reminded_at", { withTimezone: true }), // last reminder of this overdue invoice
   reminders: integer("reminders").notNull().default(0),
+  deliveryId: uuid("delivery_id"), // an invoice for goods already delivered: its stock left inventory with the delivery
 }, (t) => [uniqueIndex("invoices_company_number").on(t.companyId, t.number)]);
 export const invoiceLines = pgTable("invoice_lines", {
   ...docLineColumns(),
@@ -357,7 +358,8 @@ export const bills = pgTable("bills", {
   whtRate: numeric("wht_rate", { precision: 5, scale: 2, mode: "number" }).notNull().default(0),
   goodsReceiptId: uuid("goods_receipt_id"), // the delivery this bill is for: its stock is already in inventory
   purchaseOrderId: uuid("purchase_order_id"), // the purchase order this bill is for
-}, (t) => [uniqueIndex("bills_company_number").on(t.companyId, t.number)]);
+  fromInvoiceId: uuid("from_invoice_id"), // the supplier's own invoice on TAGPILOT this bill was recorded from
+}, (t) => [uniqueIndex("bills_company_number").on(t.companyId, t.number), uniqueIndex("bills_company_from_invoice").on(t.companyId, t.fromInvoiceId)]);
 export const billLines = pgTable("bill_lines", {
   ...docLineColumns(),
   billId: uuid("bill_id").notNull().references(() => bills.id, { onDelete: "cascade" }),
@@ -484,6 +486,47 @@ export const proformaLines = pgTable("proforma_lines", {
   ...docLineColumns(),
   proformaId: uuid("proforma_id").notNull().references(() => proformas.id, { onDelete: "cascade" }),
 });
+
+/**
+ * Goods sent to a customer against the purchase order it issued on TAGPILOT. They leave inventory at cost into goods in
+ * transit; when the customer receives and accepts them, that cost moves to cost of sales. The invoice books the revenue.
+ */
+export const salesDeliveries = pgTable("sales_deliveries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }), // the seller
+  number: text("number").notNull(),
+  partnerId: uuid("partner_id").notNull().references(() => partners.id), // the customer in the seller's books
+  purchaseOrderId: uuid("purchase_order_id").references(() => purchaseOrders.id), // the customer's order
+  date: date("date", { mode: "string" }).notNull(),
+  notes: text("notes").notNull().default(""),
+  value: money("value"), // cost of what left inventory
+  status: text("status").$type<"in_transit" | "received" | "void">().notNull().default("in_transit"),
+  entryId: uuid("entry_id").references(() => journalEntries.id),
+  invoiceId: uuid("invoice_id"),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: created(),
+}, (t) => [uniqueIndex("sales_deliveries_company_number").on(t.companyId, t.number), index("sales_deliveries_order").on(t.purchaseOrderId)]);
+export const salesDeliveryLines = pgTable("sales_delivery_lines", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  deliveryId: uuid("delivery_id").notNull().references(() => salesDeliveries.id, { onDelete: "cascade" }),
+  orderLineId: uuid("order_line_id").references(() => purchaseOrderLines.id),
+  itemId: uuid("item_id").notNull().references(() => items.id),
+  description: text("description").notNull(),
+  quantity: numeric("quantity", { precision: 18, scale: 3, mode: "number" }).notNull(),
+  unitCost: numeric("unit_cost", { precision: 18, scale: 4, mode: "number" }).notNull().default(0),
+  value: money("value"),
+  received: numeric("received", { precision: 18, scale: 3, mode: "number" }).notNull().default(0), // accepted by the customer so far
+}, (t) => [index("sales_delivery_lines_delivery").on(t.deliveryId), index("sales_delivery_lines_order_line").on(t.orderLineId)]);
+/** Cost moved from goods in transit to cost of sales when the customer's goods received note accepted it. */
+export const transitClearings = pgTable("transit_clearings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  deliveryLineId: uuid("delivery_line_id").notNull().references(() => salesDeliveryLines.id, { onDelete: "cascade" }),
+  orderReceiptId: uuid("order_receipt_id").notNull().references(() => orderReceipts.id, { onDelete: "cascade" }),
+  quantity: numeric("quantity", { precision: 18, scale: 3, mode: "number" }).notNull(),
+  value: money("value"),
+  entryId: uuid("entry_id").references(() => journalEntries.id),
+  status: text("status").$type<"done" | "void">().notNull().default("done"),
+}, (t) => [index("transit_clearings_receipt").on(t.orderReceiptId)]);
 
 /** Goods that arrived with a supplier's delivery note: in inventory now, owed to the supplier until the bill comes. */
 export const goodsReceipts = pgTable("goods_receipts", {
@@ -761,7 +804,7 @@ export const stockMoves = pgTable("stock_moves", {
   value: money("value"),                      // quantity x unit cost, signed
   qtyAfter: qty("qty_after"),
   avgCostAfter: numeric("avg_cost_after", { precision: 18, scale: 4, mode: "number" }).notNull().default(0),
-  sourceType: text("source_type").$type<"invoice" | "bill" | "adjustment" | "item" | "receipt" | "production">(),
+  sourceType: text("source_type").$type<"invoice" | "bill" | "adjustment" | "item" | "receipt" | "production" | "delivery">(),
   sourceId: uuid("source_id"),
   entryId: uuid("entry_id").references(() => journalEntries.id),
   notes: text("notes").notNull().default(""),

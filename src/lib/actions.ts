@@ -11,8 +11,11 @@ export function fail(e: unknown, path: string): never {
   throw e;
 }
 
+/** Adds a query parameter, before any "#section" so the page still scrolls there and the parameter is not lost. */
 export function withParam(path: string, key: string, value: string) {
-  return `${path}${path.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(value)}`;
+  const i = path.indexOf("#");
+  const [base, hash] = i < 0 ? [path, ""] : [path.slice(0, i), path.slice(i)];
+  return `${base}${base.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(value)}${hash}`;
 }
 
 export type SearchParams = Promise<Record<string, string | string[] | undefined>>;

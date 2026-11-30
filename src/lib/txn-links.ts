@@ -11,6 +11,7 @@ export function txnHref(e: { id: string; source: EntrySource; sourceId: string |
     if (e.source === "bill" || e.source === "bill_payment") return `/purchases/bills/${s}`;
     if (e.source === "voucher") return `/vouchers/${s}`;
     if (e.source === "production") return `/inventory/production/${s}`;
+    if (e.source === "delivery") return `/sales/deliveries/${s}`;
   }
   if (e.source === "payroll") return "/payroll";
   return `/journal/${e.id}`;

@@ -10,6 +10,7 @@ import { postDoc, saveDocDraft } from "@/lib/documents";
 import { getI18n } from "@/lib/i18n";
 import { UserError } from "@/lib/ledger";
 import { audit } from "@/lib/audit";
+import { linkPartnerByTin, unlinkPartner } from "@/lib/trade-links";
 
 /** Where the list was opened from: all partners, customers or suppliers. */
 const backOf = (fd: FormData) => ["/sales/customers", "/purchases/suppliers"].find((p) => p === str(fd, "back")) ?? "/partners";
@@ -76,4 +77,27 @@ export async function deletePartner(fd: FormData) {
   } catch (e) { fail(e, back); }
   revalidatePath(back);
   redirect(back);
+}
+
+/** Links a customer or supplier to its organisation on TAGPILOT by TIN (lib/trade-links), or undoes it. */
+export async function linkPartnerAction(fd: FormData) {
+  const ctx = await requireWrite("partners");
+  const id = str(fd, "id"), back = backOf(fd);
+  try {
+    const db = await getDb();
+    await linkPartnerByTin(db, ctx, id);
+  } catch (e) { fail(e, `${back}?edit=${id}`); }
+  revalidatePath(back);
+  redirect(`${back}?edit=${id}#tagpilot-link`);
+}
+
+export async function unlinkPartnerAction(fd: FormData) {
+  const ctx = await requireWrite("partners");
+  const id = str(fd, "id"), back = backOf(fd);
+  try {
+    const db = await getDb();
+    await unlinkPartner(db, ctx, id);
+  } catch (e) { fail(e, `${back}?edit=${id}`); }
+  revalidatePath(back);
+  redirect(`${back}?edit=${id}#tagpilot-link`);
 }

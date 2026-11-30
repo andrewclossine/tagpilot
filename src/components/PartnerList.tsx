@@ -2,9 +2,9 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Ctx } from "@/lib/auth";
 import { getI18n, type Key } from "@/lib/i18n";
-import { deletePartner, savePartner } from "@/app/(app)/partners/actions";
+import { deletePartner, linkPartnerAction, savePartner, unlinkPartnerAction } from "@/app/(app)/partners/actions";
 import { ConfirmButton } from "./editors";
-import { Empty, ErrorNote, PageHead } from "./ui";
+import { Empty, ErrorNote, PageHead, Pill } from "./ui";
 
 /** Customers, suppliers or both: someone who is both appears in each list. */
 export async function PartnerList({ ctx, only, back, title, error, editId }: {
@@ -30,6 +30,9 @@ export async function PartnerList({ ctx, only, back, title, error, editId }: {
   });
   const editing = partners.find((p) => p.id === editId);
   const write = ctx.can("partners", "write");
+  const linkedIds = [...new Set(partners.map((p) => p.linkedCompanyId).filter((x): x is string => !!x))];
+  const orgs = linkedIds.length ? await db.select({ id: schema.companies.id, name: schema.companies.name }).from(schema.companies).where(inArray(schema.companies.id, linkedIds)) : [];
+  const orgOf = (id: string | null) => orgs.find((o) => o.id === id)?.name;
   return (
     <div className="stack">
       <PageHead title={t(title)} />
@@ -44,7 +47,7 @@ export async function PartnerList({ ctx, only, back, title, error, editId }: {
                 const b = balanceOf(p.id);
                 return (
                   <tr key={p.id}>
-                    <td><b>{p.name}</b>{p.email ? <div className="small muted">{p.email}</div> : null}</td>
+                    <td><b>{p.name}</b>{p.linkedCompanyId ? <> <span className="pill approved small" title={orgOf(p.linkedCompanyId)}>TAGPILOT</span></> : null}{p.email ? <div className="small muted">{p.email}</div> : null}</td>
                     <td>{t(p.kind)}</td><td>{p.tin}</td><td>{p.phone}</td>
                     {only !== "supplier" ? <td className="num">{b.owed ? money(b.owed) : ""}</td> : null}
                     {only !== "customer" ? <td className="num">{b.owe ? money(b.owe) : ""}</td> : null}
@@ -111,6 +114,25 @@ export async function PartnerList({ ctx, only, back, title, error, editId }: {
           </div>
           <div className="row"><button type="submit" className="btn primary">{t("save")}</button>{editing ? <a className="btn ghost" href={back}>{t("cancel")}</a> : null}</div>
         </form>
+      ) : null}
+      {write && editing ? (
+        <div className="panel stack" id="tagpilot-link">
+          <h2>{t("lnk_title")}</h2>
+          {editing.linkedCompanyId ? (
+            <>
+              <div><Pill kind="approved">{t("lnk_linked")}</Pill> <strong>{orgOf(editing.linkedCompanyId)}</strong></div>
+              <div className="small muted">{t(editing.kind === "supplier" ? "lnk_linked_help" : "clnk_linked_help")}</div>
+              <form action={unlinkPartnerAction}><input type="hidden" name="id" value={editing.id} /><input type="hidden" name="back" value={back} />
+                <button type="submit" className="btn danger">{t("lnk_unlink")}</button></form>
+            </>
+          ) : (
+            <>
+              <div className="small muted">{t(editing.kind === "supplier" ? "lnk_help" : "clnk_help")}</div>
+              <form action={linkPartnerAction}><input type="hidden" name="id" value={editing.id} /><input type="hidden" name="back" value={back} />
+                <button type="submit" className="btn primary" disabled={!editing.tin}>{t("lnk_link")}</button></form>
+            </>
+          )}
+        </div>
       ) : null}
     </div>
   );

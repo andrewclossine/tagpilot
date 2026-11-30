@@ -9,6 +9,7 @@ import { UserError } from "./ledger";
 import { nextNumber } from "./numbering";
 import { audit } from "./audit";
 import { orderProgress, receivedByLine } from "./purchase-orders";
+import { clearTransitOnReceipt, undoTransitOnReceipt } from "./trade-links";
 
 export { receivedByLine };
 
@@ -47,6 +48,8 @@ export async function receiveGoods(tx: Tx, ctx: Ctx, orderId: string, input: Rec
   }).returning({ id: schema.orderReceipts.id });
   await tx.insert(schema.orderReceiptLines).values(wanted.map((w) => ({ receiptId: r.id, lineId: w.lineId, received: w.received, accepted: w.accepted, note: w.note.slice(0, 300) })));
   await audit(tx, ctx.company.id, ctx.user.id, "receive", "purchase_order", o.number, { receipt: number, rejected, failed });
+  // A supplier on TAGPILOT that delivered through its own books sees the accepted goods leave goods in transit.
+  await clearTransitOnReceipt(tx, r.id);
   return { id: r.id, number };
 }
 
@@ -61,6 +64,7 @@ export async function voidReceipt(tx: Tx, ctx: Ctx, receiptId: string, note: str
   const billed = (await orderProgress(tx, [r.orderId])).get(r.orderId)?.byLine ?? new Map<string, number>();
   if (o?.requireReceipt && mine.some((l) => (accepted.get(l.lineId)?.accepted ?? 0) - l.accepted < (billed.get(l.lineId) ?? 0) - EPS)) throw new UserError("err_grn_billed");
   await tx.update(schema.orderReceipts).set({ status: "void", voidNote: note }).where(eq(schema.orderReceipts.id, receiptId));
+  await undoTransitOnReceipt(tx, receiptId, `${r.number} void`);
   await audit(tx, ctx.company.id, ctx.user.id, "void_receipt", "purchase_order", o?.number ?? "", { receipt: r.number, note });
 }
 

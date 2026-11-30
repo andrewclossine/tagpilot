@@ -20,7 +20,7 @@ import { AccountField } from "@/components/AccountField";
 export const docBase = (kind: DocKind) => (kind === "invoice" ? "/sales/invoices" : "/purchases/bills");
 const statusKey = { draft: "st_draft", open: "st_open", partial: "st_partial", paid: "st_paid", void: "st_void" } as const;
 
-type DocRow = Omit<typeof schema.invoices.$inferSelect, "sentAt" | "sentTo" | "docType" | "remindedAt" | "reminders"> & Partial<Pick<typeof schema.invoices.$inferSelect, "sentAt" | "sentTo" | "docType" | "remindedAt" | "reminders">> & Partial<Pick<typeof schema.bills.$inferSelect, "supplierRef" | "whtRate" | "attachmentId">>;
+type DocRow = Omit<typeof schema.invoices.$inferSelect, "sentAt" | "sentTo" | "docType" | "remindedAt" | "reminders" | "deliveryId"> & Partial<Pick<typeof schema.invoices.$inferSelect, "sentAt" | "sentTo" | "docType" | "remindedAt" | "reminders" | "deliveryId">> & Partial<Pick<typeof schema.bills.$inferSelect, "supplierRef" | "whtRate" | "attachmentId">>;
 
 async function loadDocs(kind: DocKind, companyId: string, statuses?: string[], receipts = false) {
   const db = await getDb();

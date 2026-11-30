@@ -22,6 +22,7 @@ export const STARTER_ACCOUNTS: StarterAccount[] = [
   a("1310", "asset", "Raw materials", "Matières premières"),
   a("1320", "asset", "Work in progress", "En-cours de production"),
   a("1330", "asset", "Finished goods", "Produits finis"),
+  a("1350", "asset", "Goods in transit", "Marchandises en transit"),
   a("1450", "asset", "VAT recoverable (input VAT)", "TVA déductible", "vat_in"),
   a("1500", "asset", "Prepayments", "Charges constatées d'avance"),
   a("1510", "asset", "Staff advances", "Avances au personnel"),
@@ -97,7 +98,7 @@ export const STARTER_ACCOUNTS: StarterAccount[] = [
 const BASE = ["1100", "1110", "1200", "1500", "1510", "1610", "1620", "1630", "1640", "1650", "1691", "1692", "1693", "1694", "1695",
   "2100", "2300", "2310", "2320", "2330", "2400", "2500", "3200", "3300", "4200", "4800", "4850", "4900",
   "6100", "6101", "6105", "6110", "6120", "6130", "6140", "6150", "6160", "6170", "6180", "6190", "6200", "6210", "6800", "6850", "6900"];
-const GOODS = ["1300", "2150", "4100", "5100", "5150"];
+const GOODS = ["1300", "1350", "2150", "4100", "5100", "5150"];
 const VAT = ["1450", "2200"];
 
 type Extra = { codes: string[]; names?: Record<string, [string, string]> };
