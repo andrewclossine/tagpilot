@@ -9,7 +9,7 @@ import { isUuid } from "@/lib/format";
 import { docState, ratingsOf } from "@/lib/suppliers";
 import { LocalTime } from "@/components/datetime";
 import { ErrorNote, PageHead, Pill } from "@/components/ui";
-import { decideCategoryAction, linkSupplierAction, reviewDocumentAction, setStatusAction, unlinkSupplierAction } from "../actions";
+import { decideCategoryAction, linkSupplierAction, reviewDocumentAction, saveSupplierDetailsAction, setStatusAction, unlinkSupplierAction } from "../actions";
 
 export const metadata = { title: "Supplier" };
 
@@ -38,13 +38,47 @@ export default async function SupplierProfilePage({ params, searchParams }: { pa
   const write = ctx.can("procurement", "write");
   const status = p.supplierStatus ?? "approved";
   const linkOf = (cId: string) => links.find((l) => l.categoryId === cId);
+  const editing = q("edit") === "1";
   return (
     <div className="stack">
       <PageHead title={p.name}>
         <Link className="btn" href="/procurement/suppliers/registry">{t("back")}</Link>
+        {write && !editing ? <Link className="btn primary" href="?edit=1#edit">{t("sup_edit")}</Link> : null}
         <Pill kind={status}>{t(`sst_${status}`)}</Pill>
       </PageHead>
       <ErrorNote message={err(q("error"))} />
+
+      {write && editing ? (
+        <form action={saveSupplierDetailsAction} className="panel stack" id="edit">
+          <h2>{t("sup_edit")}</h2>
+          <input type="hidden" name="partnerId" value={p.id} />
+          <div className="grid2">
+            <label className="f">{t("name")}<input id="sd-name" name="name" required defaultValue={p.name} /></label>
+            <label className="f">{t("tin")}<input id="sd-tin" name="tin" defaultValue={p.tin} /></label>
+            <label className="f">{t("phone")}<input id="sd-phone" name="phone" defaultValue={p.phone} /></label>
+            <label className="f">{t("email")}<input id="sd-email" name="email" type="email" defaultValue={p.email} /></label>
+            <label className="f">{t("address")}<input id="sd-address" name="address" defaultValue={p.address} /></label>
+            <label className="f">{t("website")}<input id="sd-website" name="website" defaultValue={p.website} /></label>
+          </div>
+          <div className="stack" style={{ gap: 6 }}>
+            <div className="label">{t("reg_categories_title")}</div>
+            {cats.length ? (
+              <div className="row" style={{ flexWrap: "wrap", gap: 14 }}>
+                {cats.map((c) => (
+                  <label key={c.id} className="row small" style={{ gap: 6 }}>
+                    <input type="checkbox" name="categoryId" value={c.id} defaultChecked={!!linkOf(c.id)} style={{ width: "auto" }} /> {c.name}
+                  </label>
+                ))}
+              </div>
+            ) : <div className="small muted">{t("sup_no_cats")} <Link href="/procurement/suppliers/registry#categories">{t("reg_register_title")} →</Link></div>}
+            <div className="small muted">{t("sup_cats_help")}</div>
+          </div>
+          <div className="row">
+            <button type="submit" className="btn primary">{t("save")}</button>
+            <Link className="btn" href={`/procurement/suppliers/${p.id}`}>{t("cancel")}</Link>
+          </div>
+        </form>
+      ) : null}
 
       <div className="grid2">
         <div className="panel stack">

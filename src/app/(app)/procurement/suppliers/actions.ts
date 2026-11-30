@@ -124,6 +124,40 @@ export async function unlinkSupplierAction(fd: FormData) {
   redirect(`${profile(id)}#tagpilot-link`);
 }
 
+/**
+ * Corrects a supplier's details (name, TIN, contacts) and the categories it supplies. A newly ticked category starts
+ * as waiting for prequalification; an unticked one is removed with its decision.
+ */
+export async function saveSupplierDetailsAction(fd: FormData) {
+  const ctx = await requireWrite("procurement");
+  const id = str(fd, "partnerId");
+  try {
+    if (!isUuid(id)) throw new UserError("err_not_found");
+    const values = {
+      name: str(fd, "name").slice(0, 200), tin: str(fd, "tin").slice(0, 50), phone: str(fd, "phone").slice(0, 50),
+      email: str(fd, "email").toLowerCase().slice(0, 200), address: str(fd, "address").slice(0, 500), website: str(fd, "website").slice(0, 200),
+    };
+    if (!values.name) throw new UserError("err_required");
+    const chosen = new Set(fd.getAll("categoryId").map(String).filter(isUuid));
+    const db = await getDb();
+    await db.transaction(async (tx) => {
+      const [p] = await tx.select().from(schema.partners).where(and(eq(schema.partners.id, id), eq(schema.partners.companyId, ctx.company.id)));
+      if (!p || p.kind === "customer") throw new UserError("err_not_found");
+      await tx.update(schema.partners).set(values).where(eq(schema.partners.id, id));
+      const cats = await tx.select({ id: schema.supplierCategories.id }).from(schema.supplierCategories).where(eq(schema.supplierCategories.companyId, ctx.company.id));
+      const had = new Set((await tx.select({ c: schema.partnerCategories.categoryId }).from(schema.partnerCategories).where(eq(schema.partnerCategories.partnerId, id))).map((r) => r.c));
+      for (const c of cats) {
+        if (chosen.has(c.id) && !had.has(c.id)) await tx.insert(schema.partnerCategories).values({ partnerId: id, categoryId: c.id });
+        if (!chosen.has(c.id) && had.has(c.id)) await tx.delete(schema.partnerCategories).where(and(eq(schema.partnerCategories.partnerId, id), eq(schema.partnerCategories.categoryId, c.id)));
+      }
+      await audit(tx, ctx.company.id, ctx.user.id, "update", "supplier", values.name, { before: { name: p.name, tin: p.tin }, categories: chosen.size });
+    });
+  } catch (e) { fail(e, `${profile(id)}?edit=1`); }
+  revalidatePath(profile(id));
+  revalidatePath(REG);
+  redirect(profile(id));
+}
+
 export async function decideCategoryAction(fd: FormData) {
   const ctx = await requireWrite("procurement");
   const id = str(fd, "partnerId");

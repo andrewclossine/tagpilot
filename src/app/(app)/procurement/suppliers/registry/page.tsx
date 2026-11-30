@@ -80,7 +80,7 @@ export default async function SupplierRegistryPage({ searchParams }: { searchPar
       <div className="panel">
         {shown.length ? (
           <div className="tbl-wrap"><table>
-            <thead><tr><th>{t("supplier")}</th><th>{t("tin")}</th><th>{t("status")}</th><th>{t("reg_categories_title")}</th><th>{t("reg_documents")}</th><th className="num">{t("reg_rating")}</th></tr></thead>
+            <thead><tr><th>{t("supplier")}</th><th>{t("tin")}</th><th>{t("status")}</th><th>{t("reg_categories_title")}</th><th>{t("reg_documents")}</th><th className="num">{t("reg_rating")}</th>{write ? <th /> : null}</tr></thead>
             <tbody>{shown.map(({ p, docFlag, rating, categories: cs }) => (
               <tr key={p.id}>
                 <td><Link className="rowlink" href={`/procurement/suppliers/${p.id}`}><b>{p.name}</b></Link></td>
@@ -89,6 +89,7 @@ export default async function SupplierRegistryPage({ searchParams }: { searchPar
                 <td className="small">{cs.map((c) => <span key={c.categoryId} style={{ marginRight: 8, color: c.status === "prequalified" ? "var(--ok)" : c.status === "rejected" ? "var(--bad)" : undefined }}>{c.name}{c.status === "pending" ? " (?)" : ""}</span>)}</td>
                 <td className="small"><span style={{ color: docFlag === "valid" ? "var(--ok)" : docFlag === "expired" || docFlag === "rejected" ? "var(--bad)" : undefined }}>{t(`sdst_${docFlag}`)}</span></td>
                 <td className="num">{rating ? `${rating.avg} ★ (${rating.count})` : "-"}</td>
+                {write ? <td><Link className="btn sm" href={`/procurement/suppliers/${p.id}?edit=1#edit`}>{t("edit")}</Link></td> : null}
               </tr>
             ))}</tbody>
           </table></div>
