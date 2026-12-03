@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { tellAmendment } from "@/lib/notify";
 import { requireSupplier } from "@/lib/auth";
 import { fail } from "@/lib/actions";
 import { isIsoDate, parseAmount, str } from "@/lib/format";
@@ -81,6 +82,7 @@ export async function supplierAmendment(fd: FormData) {
       reason: str(fd, "reason"), amountChange: parseAmount(fd.get("amountChange")), newEndDate: newEndDate || null, attachmentId,
     }));
   } catch (e) { fail(e, back); }
+  await tellAmendment(ctx.company.id, contractId, ctx.user.id);
   revalidatePath(back);
   redirect(back);
 }

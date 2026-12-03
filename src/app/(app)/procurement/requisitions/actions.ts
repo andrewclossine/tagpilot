@@ -49,7 +49,7 @@ export async function saveRequisitionAction(fd: FormData) {
       if (submit) notify = (await submitRequisition(tx, ctx, saved)).notify;
     });
   } catch (e) { fail(e, saved && !id ? `${BASE}/${saved}?edit=1` : back); }
-  if (notify) await notifyUser(notify, t("rq_mail_approve"), `${t("rq_mail_approve")}: ${await numberOf(saved)}`);
+  if (notify) await notifyUser(notify, t("rq_mail_approve"), `${t("rq_mail_approve")}: ${await numberOf(saved)}`, `${BASE}/${saved}`);
   refresh(saved);
   redirect(`${BASE}/${saved}`);
 }
@@ -63,7 +63,7 @@ export async function submitRequisitionAction(fd: FormData) {
     const db = await getDb();
     await db.transaction(async (tx) => { notify = (await submitRequisition(tx, ctx, id)).notify; });
   } catch (e) { fail(e, `${BASE}/${id}`); }
-  if (notify) await notifyUser(notify, t("rq_mail_approve"), `${t("rq_mail_approve")}: ${await numberOf(id)}`);
+  if (notify) await notifyUser(notify, t("rq_mail_approve"), `${t("rq_mail_approve")}: ${await numberOf(id)}`, `${BASE}/${id}`);
   refresh(id);
   redirect(`${BASE}/${id}`);
 }
@@ -80,8 +80,8 @@ export async function decideRequisitionAction(fd: FormData) {
   } catch (e) { fail(e, `${BASE}/${id}`); }
   const what = await numberOf(id);
   if (res.notify) {
-    if (!res.done) await notifyUser(res.notify, t("rq_mail_approve"), `${t("rq_mail_approve")}: ${what}`);
-    else await notifyUser(res.notify, t(approve ? "rq_mail_approved" : "rq_mail_rejected"), `${t(approve ? "rq_mail_approved" : "rq_mail_rejected")}: ${what}${note ? `\n\n${note}` : ""}`);
+    if (!res.done) await notifyUser(res.notify, t("rq_mail_approve"), `${t("rq_mail_approve")}: ${what}`, `${BASE}/${id}`);
+    else await notifyUser(res.notify, t(approve ? "rq_mail_approved" : "rq_mail_rejected"), `${t(approve ? "rq_mail_approved" : "rq_mail_rejected")}: ${what}${note ? `\n\n${note}` : ""}`, `${BASE}/${id}`);
   }
   refresh(id);
   redirect(`${BASE}/${id}`);

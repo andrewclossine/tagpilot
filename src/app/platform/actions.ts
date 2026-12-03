@@ -10,6 +10,7 @@ import type { ModuleKey } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { isIsoDate, isUuid, parseAmount, str } from "@/lib/format";
 import { requirePlatformOwner } from "@/lib/platform";
+import { canStoreSecrets, mailHtml, mailSettings, saveMailSettings, sendMail, siteLink } from "@/lib/mail";
 import { UserError } from "@/lib/ledger";
 import { confirmByReference, defaultCurrency, removeCurrency, savePrices } from "@/lib/billing";
 import { CURRENCIES } from "@/lib/template";
@@ -212,4 +213,45 @@ export async function resetUserPassword(fd: FormData) {
   else jar.delete({ name: "tp_pw_flash", path: "/platform" });
   revalidatePath(`/platform/companies/${id}`);
   redirect(`/platform/companies/${id}?${r.sent ? "pwsent=1" : "pwnomail=1"}`);
+}
+
+// ---------- email server ----------
+
+/** Saves the site's email server. The password is stored encrypted, and an empty field keeps the saved one. */
+export async function saveMailAction(fd: FormData) {
+  const owner = await requirePlatformOwner();
+  const host = str(fd, "host").trim(), port = str(fd, "port").trim();
+  try {
+    const p = Number(port);
+    if (!host || /\s/.test(host) || !Number.isInteger(p) || p < 1 || p > 65535) throw new UserError("err_mail_host");
+    if (!canStoreSecrets()) throw new UserError("err_generic");
+    await saveMailSettings({ host, port: String(p), user: str(fd, "user").trim().slice(0, 200), pass: String(fd.get("pass") ?? "").slice(0, 500), from: str(fd, "from").trim().slice(0, 200) });
+  } catch (e) { if (e instanceof UserError) redirect(`/platform/email?error=${e.message}`); throw e; }
+  console.log(`platform email server saved by ${owner.email}`);
+  revalidatePath("/platform/email");
+  redirect("/platform/email?saved=1");
+}
+
+export async function clearMailAction() {
+  const owner = await requirePlatformOwner();
+  await saveMailSettings({ host: "", port: "", user: "", pass: "", from: "", clear: true });
+  console.log(`platform email server removed by ${owner.email}`);
+  revalidatePath("/platform/email");
+  redirect("/platform/email?saved=1");
+}
+
+/** Sends one email to the platform owner, to see that the server accepts TAGPILOT's messages. */
+export async function testMailAction() {
+  const owner = await requirePlatformOwner();
+  let problem = "";
+  try {
+    const settings = await mailSettings();
+    if (!settings) throw new Error("no email server");
+    const text = `${owner.name},\n\nThis test email from TAGPILOT arrived: password resets, approvals and reports can be emailed.\n\n${siteLink("/platform/email")}`;
+    await sendMail(owner.email, "TAGPILOT test email", text, mailHtml(text), [], settings);
+  } catch (e) {
+    console.error("Test email failed", e);
+    problem = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 200);
+  }
+  redirect(problem ? `/platform/email?testerr=${encodeURIComponent(problem)}` : "/platform/email?tested=1");
 }

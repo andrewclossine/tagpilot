@@ -92,7 +92,7 @@ export async function sendProformaEmail(fd: FormData) {
   const { t, money } = await getI18n();
   try {
     if (!isEmail(to)) throw new UserError("err_email_invalid");
-    if (!mailConfigured() && process.env.NODE_ENV === "production") throw new UserError("err_mail_off");
+    if (!(await mailConfigured()) && process.env.NODE_ENV === "production") throw new UserError("err_mail_off");
     const db = await getDb();
     const [p] = await db.select().from(schema.proformas).where(and(eq(schema.proformas.id, id), eq(schema.proformas.companyId, ctx.company.id)));
     if (!p || !LIVE.includes(p.status)) throw new UserError("err_voucher_state");

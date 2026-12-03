@@ -20,7 +20,7 @@ const both = (key: Key, vars: Record<string, string> = {}) => {
  * Returns how many went out. Without email set up, nothing is sent and nothing is marked as sent.
  */
 export async function runDailyNotices(db: Db, now = new Date()) {
-  if (!mailConfigured() && process.env.NODE_ENV === "production") return { sent: 0, skipped: "mail not configured" };
+  if (!(await mailConfigured()) && process.env.NODE_ENV === "production") return { sent: 0, skipped: "mail not configured" };
   let sent = 0;
   const once = async (key: string, to: string | null | undefined, msg: { subject: string; text: string }) => {
     if (!to) return;

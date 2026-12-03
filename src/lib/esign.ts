@@ -45,7 +45,7 @@ export function whoseTurn(doc: Pick<EsignDoc, "ordered">, signers: EsignSigner[]
  * the sender shares each link from the document page (WhatsApp, SMS).
  */
 export async function invite(db: Db | Tx, doc: EsignDoc, company: { name: string }, sender: { name: string }, list: EsignSigner[], meta: { ip: string; userAgent: string; userId?: string }) {
-  const mail = mailConfigured() || process.env.NODE_ENV !== "production";
+  const mail = (await mailConfigured()) || process.env.NODE_ENV !== "production";
   for (const s of list) {
     await db.update(schema.esignSigners).set({ status: s.status === "viewed" ? "viewed" : "sent", sentAt: new Date() }).where(eq(schema.esignSigners.id, s.id));
     let emailed = false;
@@ -153,7 +153,7 @@ export async function finalize(db: Db, documentId: string) {
   await logEvent(db, doc.id, "completed", { detail: `SHA-256 ${finalHash}` });
 
   // Everyone gets the signed copy.
-  if (mailConfigured() || process.env.NODE_ENV !== "production") {
+  if ((await mailConfigured()) || process.env.NODE_ENV !== "production") {
     const [owner] = doc.createdBy ? await db.select({ email: schema.users.email, name: schema.users.name }).from(schema.users).where(eq(schema.users.id, doc.createdBy)) : [];
     const to = [...new Set([...signers.map((s) => s.email), owner?.email ?? ""].filter(Boolean))];
     for (const addr of to) {

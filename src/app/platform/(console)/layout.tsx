@@ -17,6 +17,7 @@ export default async function PlatformLayout({ children }: { children: React.Rea
         <b>{t("plt_title")}</b>
         <Link className="btn sm ghost" href="/platform">{t("plt_companies")}</Link>
         <Link className="btn sm ghost" href="/platform/prices">{t("prc_title")}</Link>
+        <Link className="btn sm ghost" href="/platform/email">{t("plt_email")}</Link>
         <span className="spacer" />
         <span className="small muted">{owner.name} · {owner.email}</span>
         <form action={platformSignOut}><button type="submit" className="btn sm">{t("sign_out")}</button></form>

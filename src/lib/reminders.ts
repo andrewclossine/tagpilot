@@ -25,7 +25,7 @@ const html = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "
 
 /** Emails one overdue invoice to its customer as a reminder, with the invoice attached, in the organisation's language. */
 export async function sendReminder(company: Ctx["company"], userId: string | null, invoiceId: string, lang: "en" | "fr" = "en") {
-  if (!mailConfigured()) {
+  if (!(await mailConfigured())) {
     if (process.env.NODE_ENV === "production") throw new UserError("err_mail_off");
   }
   const db = await getDb();
@@ -58,7 +58,7 @@ export async function runDailyAccounting(db: Db) {
     // Last month's depreciation, so the income statement carries it without anyone running it.
     depreciation += await autoDepreciate(db, c.id);
     const every = c.settings.reminderDays ?? 0;
-    if (!every || !mailConfigured()) continue;
+    if (!every || !(await mailConfigured())) continue;
     for (const o of await overdueInvoices(db, c.id)) {
       if (!o.customer.email) continue;
       if (o.d.remindedAt && Date.now() - o.d.remindedAt.getTime() < every * 86400000 - 3600000) continue;

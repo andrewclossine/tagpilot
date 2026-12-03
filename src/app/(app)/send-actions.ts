@@ -14,7 +14,7 @@ import { buildStatementPdf } from "@/lib/statements";
 import { audit } from "@/lib/audit";
 
 /** On the live site, sending needs the email server set up: say so instead of failing. */
-const mailReady = () => { if (!mailConfigured() && process.env.NODE_ENV === "production") throw new UserError("err_mail_off"); };
+const mailReady = async () => { if (!(await mailConfigured()) && process.env.NODE_ENV === "production") throw new UserError("err_mail_off"); };
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 const html = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!)).replace(/\n/g, "<br>");
 
@@ -26,7 +26,7 @@ export async function sendInvoiceEmail(fd: FormData) {
   const { t, money } = await getI18n();
   try {
     if (!isEmail(to)) throw new UserError("err_email_invalid");
-    mailReady();
+    await mailReady();
     const { pdf, invoice, customer, filename } = await buildInvoicePdf(ctx, id);
     const balance = invoice.total - invoice.amountPaid;
     const message = str(fd, "message") || (balance > 0
@@ -83,7 +83,7 @@ export async function sendStatementEmail(fd: FormData) {
   const { t, money } = await getI18n();
   try {
     if (!isEmail(email)) throw new UserError("err_email_invalid");
-    mailReady();
+    await mailReady();
     const { pdf, statement, filename } = await buildStatementPdf(ctx, customerId, from, to);
     const message = str(fd, "message") || `${t("stm_message_default")} ${from} - ${to}. ${t("stm_balance_due")}: ${money(statement.closing, 2)} ${ctx.company.currency}.`;
     await sendMail(email, `${t("stm_title")} - ${ctx.company.name}`,

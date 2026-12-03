@@ -267,6 +267,13 @@
       "when": 1796048579689,
       "tag": "0037_customer_link",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796281713703,
+      "tag": "0038_platform_settings",
+      "breakpoints": true
     }
   ]
 }

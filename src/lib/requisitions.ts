@@ -7,7 +7,6 @@ import { round2 } from "./format";
 import { UserError } from "./ledger";
 import { nextNumber } from "./numbering";
 import { audit } from "./audit";
-import { sendMail } from "./mail";
 import { logframe } from "./programs";
 import { assertTenderSlot } from "./limits";
 
@@ -154,16 +153,7 @@ export async function convertRequisition(tx: Tx, ctx: Ctx, id: string, kind: "rf
   return tender.id;
 }
 
-/** Tells one person by email, when they have an address. The app always shows it too, so a failed email stops nothing. */
-export async function notifyUser(userId: string | null, subject: string, text: string) {
-  if (!userId) return;
-  const db = await getDb();
-  const [u] = await db.select({ email: schema.users.email, name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId));
-  if (!u?.email) return;
-  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!)).replace(/\n/g, "<br>");
-  try { await sendMail(u.email, subject, `${u.name},\n\n${text}`, `<p>${esc(u.name)},</p><p>${esc(text)}</p>`); }
-  catch (e) { console.error("Email failed", e); }
-}
+export { notifyUser } from "./notify";
 
 /** Requests waiting for this person's approval. */
 export async function awaitingMe(db: Db, ctx: Ctx) {

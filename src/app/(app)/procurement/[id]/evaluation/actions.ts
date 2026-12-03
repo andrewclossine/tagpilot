@@ -38,7 +38,7 @@ export async function saveCommitteeAction(fd: FormData) {
     fresh = members.filter((m) => !before.includes(m));
     title = `${tender.number} - ${tender.title}`;
   } catch (e) { fail(e, page(id)); }
-  for (const u of fresh) await notifyUser(u, t("cm_mail_member"), `${t("cm_mail_member")}: ${title}`);
+  for (const u of fresh) await notifyUser(u, t("cm_mail_member"), `${t("cm_mail_member")}: ${title}`, page(id));
   refresh(id);
   redirect(`${page(id)}?saved=1`);
 }
@@ -109,7 +109,7 @@ export async function decideAwardAction(fd: FormData) {
     await db.transaction((tx) => decideAward(tx, ctx, tender, approve, note));
     creator = tender.createdBy; title = `${tender.number} - ${tender.title}`;
   } catch (e) { fail(e, page(id)); }
-  await notifyUser(creator, t(approve ? "cm_mail_award_ok" : "cm_mail_award_back"), `${t(approve ? "cm_mail_award_ok" : "cm_mail_award_back")}: ${title}${note ? `\n\n${note}` : ""}`);
+  await notifyUser(creator, t(approve ? "cm_mail_award_ok" : "cm_mail_award_back"), `${t(approve ? "cm_mail_award_ok" : "cm_mail_award_back")}: ${title}${note ? `\n\n${note}` : ""}`, page(id));
   refresh(id);
   redirect(page(id));
 }

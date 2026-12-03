@@ -159,7 +159,7 @@ export async function publishTender(fd: FormData) {
     await notifySuppliers(db, recipients, `${number} - ${ctx.company.name}`, `${t("mail_tender_published")}: ${number} - ${title}`);
     // The committee can declare and get ready while bids come in.
     const members = await db.select({ userId: schema.tenderCommittee.userId }).from(schema.tenderCommittee).where(eq(schema.tenderCommittee.tenderId, id));
-    for (const m of members) await notifyUser(m.userId, t("cm_mail_member"), `${t("cm_mail_member")}: ${number} - ${title}`);
+    for (const m of members) await notifyUser(m.userId, t("cm_mail_member"), `${t("cm_mail_member")}: ${number} - ${title}`, `/procurement/${id}/evaluation`);
   } catch (e) { fail(e, back); }
   refresh(id);
   redirect(back);
@@ -183,6 +183,8 @@ export async function cancelTender(fd: FormData) {
 export async function evaluateBids(fd: FormData) {
   const ctx = await requireWrite("procurement");
   const id = str(fd, "id"), back = `/procurement/${id}`;
+  const { t } = await getI18n();
+  let approver: string | null = null, title = "";
   try {
     const db = await getDb();
     const date = str(fd, "date") || today();
@@ -203,8 +205,10 @@ export async function evaluateBids(fd: FormData) {
       await upsertStage(tx, ctx.company.id, ctx.user.id, id, "evaluation", date, str(fd, "body"), attachmentId);
       // A new evaluation needs the award approved again.
       await tx.update(schema.tenders).set({ status: STAGE_RULES.evaluation.to, awardApprovedAt: null }).where(eq(schema.tenders.id, id));
+      approver = tender.awardApproverId; title = `${tender.number} - ${tender.title}`;
     });
   } catch (e) { fail(e, back); }
+  await notifyUser(approver, t("cm_mail_award_wait"), `${t("cm_mail_award_wait")}: ${title}`, `/procurement/${id}/evaluation`);
   refresh(id);
   redirect(back);
 }

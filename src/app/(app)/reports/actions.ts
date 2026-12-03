@@ -44,7 +44,7 @@ export async function emailReport(fd: FormData) {
   const to = str(fd, "to").split(/[,;\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
   try {
     if (!to.length || to.length > 10 || to.some((a) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a))) throw new UserError("err_email_invalid");
-    if (!mailConfigured() && process.env.NODE_ENV === "production") throw new UserError("err_mail_off");
+    if (!(await mailConfigured()) && process.env.NODE_ENV === "production") throw new UserError("err_mail_off");
     const format = str(fd, "format");
     const params = new URLSearchParams(str(fd, "query"));
     const query = readQuery(ctx, (k) => params.get(k));

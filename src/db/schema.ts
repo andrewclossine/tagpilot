@@ -1401,6 +1401,13 @@ export const platformPrices = pgTable("platform_prices", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.currency, t.module] })]);
 
+/** Settings the platform owner keeps for the whole site, such as the email server. Secrets are stored encrypted (lib/mail). */
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull().default(""),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Failed sign-ins, by login name and by network address, to slow down password guessing. */
 export const loginFailures = pgTable("login_failures", {
   id: uuid("id").primaryKey().defaultRandom(),

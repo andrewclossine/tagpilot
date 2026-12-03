@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { getI18n } from "@/lib/i18n";
+import { notifyUser, tellAmendment } from "@/lib/notify";
 import { requireWrite } from "@/lib/auth";
 import { fail } from "@/lib/actions";
 import { isIsoDate, isUuid, parseAmount, str } from "@/lib/format";
@@ -113,6 +115,7 @@ export async function askAmendment(fd: FormData) {
       reason: str(fd, "reason"), amountChange: parseAmount(fd.get("amountChange")), newEndDate: newEndDate || null, attachmentId,
     }));
   } catch (e) { fail(e, back); }
+  await tellAmendment(ctx.company.id, contractId, ctx.user.id);
   refresh(contractId);
   redirect(back);
 }
@@ -125,6 +128,14 @@ export async function decideOnAmendment(fd: FormData) {
     if (!approve && !note) throw new UserError("err_reason_required");
     const db = await getDb();
     await db.transaction((tx) => decideAmendment(tx, ctx.company.id, ctx.user.id, str(fd, "id"), approve, note));
+    const [a] = await db.select().from(schema.contractAmendments).where(and(eq(schema.contractAmendments.id, str(fd, "id")), eq(schema.contractAmendments.companyId, ctx.company.id)));
+    const [c] = await db.select().from(schema.contracts).where(eq(schema.contracts.id, contractId));
+    if (a && c && a.requestedBy !== ctx.user.id) {
+      const { t } = await getI18n();
+      const subject = t(approve ? "ca_mail_approved" : "ca_mail_rejected");
+      // Someone in this organisation gets a link; a supplier finds the decision on its own contract page.
+      await notifyUser(a.requestedBy, subject, `${subject}: ${c.number} - ${c.title}${note ? `\n\n${note}` : ""}`, a.fromSupplier ? undefined : back);
+    }
   } catch (e) { fail(e, back); }
   refresh(contractId);
   redirect(back);

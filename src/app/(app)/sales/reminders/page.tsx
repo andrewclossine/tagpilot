@@ -30,7 +30,7 @@ export default async function RemindersPage({ searchParams }: { searchParams: Se
       {q("sent") ? <div className="note ok small">{t("pdf_sent_to")} {q("sent")}</div> : null}
       {q("count") ? <div className="note ok small">{t("rem_sent_n").replace("{n}", q("count"))}</div> : null}
       {q("saved") ? <div className="note ok small">{t("saved")}</div> : null}
-      {!mailConfigured() && process.env.NODE_ENV === "production" ? <div className="note warn small">{t("err_mail_off")}</div> : null}
+      {!(await mailConfigured()) && process.env.NODE_ENV === "production" ? <div className="note warn small">{t("err_mail_off")}</div> : null}
       <div className="panel stack">
         <h2>{t("rem_overdue")} <span className="small muted">· {money(total, 2)} {ctx.company.currency}</span></h2>
         {list.length ? (

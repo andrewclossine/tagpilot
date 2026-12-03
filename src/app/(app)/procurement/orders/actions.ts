@@ -1,7 +1,10 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getDb } from "@/db";
+import { and, eq } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import { getI18n } from "@/lib/i18n";
+import { notifyTeam, notifyUser } from "@/lib/notify";
 import { requireWrite } from "@/lib/auth";
 import { fail } from "@/lib/actions";
 import { isIsoDate, isUuid, parseAmount, str, today } from "@/lib/format";
@@ -56,8 +59,25 @@ export async function signOrder(fd: FormData) {
       throw new UserError("err_generic");
     });
   } catch (e) { fail(e, `${BASE}/${id}`); }
+  await tellNextSigner(ctx.company.id, ctx.user.id, id, step, note);
   refresh();
   redirect(`${BASE}/${id}`);
+}
+
+/**
+ * After each signature, the people who sign next are told by email: anyone in procurement may check or approve,
+ * except the person who signed the step before. The one who prepared the order hears when it is issued or sent back.
+ */
+async function tellNextSigner(companyId: string, userId: string, id: string, step: string, note: string) {
+  const { t } = await getI18n();
+  const db = await getDb();
+  const [o] = await db.select().from(schema.purchaseOrders).where(and(eq(schema.purchaseOrders.id, id), eq(schema.purchaseOrders.companyId, companyId)));
+  if (!o) return;
+  const what = `${o.number} - ${o.total.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, path = `${BASE}/${id}`;
+  if (step === "submit") await notifyTeam(companyId, "procurement", [userId], t("po_mail_check"), `${t("po_mail_check")}: ${what}`, path);
+  if (step === "check") await notifyTeam(companyId, "procurement", [userId], t("po_mail_approve"), `${t("po_mail_approve")}: ${what}`, path);
+  if (step === "approve" && o.createdBy !== userId) await notifyUser(o.createdBy, t("po_mail_issued"), `${t("po_mail_issued")}: ${what}`, path);
+  if (step === "return" && o.createdBy !== userId) await notifyUser(o.createdBy, t("po_mail_returned"), `${t("po_mail_returned")}: ${what}${note ? `\n\n${note}` : ""}`, path);
 }
 
 export async function deleteOrder(fd: FormData) {

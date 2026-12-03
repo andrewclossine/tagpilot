@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { tellAmendment } from "@/lib/notify";
 import { requireWrite } from "@/lib/auth";
 import { fail } from "@/lib/actions";
 import { isIsoDate, isUuid, parseAmount, str } from "@/lib/format";
@@ -59,6 +60,7 @@ export async function sendContractBill(fd: FormData) {
 export async function requestContractChange(fd: FormData) {
   const ctx = await requireWrite("bidding");
   const contractId = str(fd, "contractId"), back = `/my-contracts/${contractId}`;
+  let buyer = "";
   try {
     if (!isUuid(contractId)) throw new UserError("err_not_found");
     const newEndDate = str(fd, "newEndDate");
@@ -71,7 +73,9 @@ export async function requestContractChange(fd: FormData) {
     await db.transaction((tx) => requestAmendment(tx, c.companyId, ctx.user.id, contractId, true, {
       reason: str(fd, "reason"), amountChange: parseAmount(fd.get("amountChange")), newEndDate: newEndDate || null, attachmentId,
     }));
+    buyer = c.companyId;
   } catch (e) { fail(e, back); }
+  if (buyer) await tellAmendment(buyer, contractId, ctx.user.id);
   revalidatePath(back);
   redirect(back);
 }
