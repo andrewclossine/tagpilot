@@ -6,7 +6,7 @@ import { getI18n } from "./i18n";
 import { invoicePdf, payslipPdf } from "./pdf";
 import { payrollConfig, readPayslip } from "./payroll";
 import { UserError } from "./ledger";
-import { isUuid } from "./format";
+import { isUuid, localDateTime, timeZoneOf } from "./format";
 import { readAttachment } from "./storage";
 
 /** The organisation as printed on documents, with its logo when it has one. */
@@ -38,6 +38,11 @@ export async function buildProformaPdf(ctx: Ctx, id: string) {
     },
     // A revised proforma says which revision it is, so the customer knows which one is current.
     invoice: { number: p.revision ? `${p.number} Rev. ${p.revision}` : p.number, date: p.date, dueDate: p.validUntil, subtotal: p.subtotal, vat: p.vat, total: p.total, amountPaid: 0, notes: p.notes }, customer, lines,
+    signature: {
+      label: t("pf_sig_label"), electronically: t("pf_sig_electronic"), title: p.signerTitle, image: p.signature,
+      name: p.signedBy ? (await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, p.signedBy)))[0]?.name ?? "" : "",
+      at: p.signedAt ? localDateTime(p.signedAt, timeZoneOf(ctx.company.country)) : "",
+    },
   });
   return { pdf, filename: `${p.revision ? `${p.number}-Rev${p.revision}` : p.number}.pdf` };
 }

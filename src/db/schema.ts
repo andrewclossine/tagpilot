@@ -468,6 +468,11 @@ export const proformas = pgTable("proformas", {
   revision: integer("revision").notNull().default(0), // 0 as first sent; each change after negotiation adds one
   sentAt: timestamp("sent_at", { withTimezone: true }),
   sentTo: text("sent_to").notNull().default(""), // an email address, or how it was handed over
+  // Signed by someone allowed to commit the organisation before it goes to the customer; any change clears it.
+  signedBy: uuid("signed_by").references(() => users.id),
+  signedAt: timestamp("signed_at", { withTimezone: true }),
+  signerTitle: text("signer_title").notNull().default(""), // the signer's position, printed under the name
+  signature: text("signature"), // the drawn signature, a PNG data URL
   createdAt: created(),
 }, (t) => [uniqueIndex("proformas_company_number").on(t.companyId, t.number)]);
 export type ProformaStatus = "draft" | "open" | "sent" | "converted" | "cancelled";

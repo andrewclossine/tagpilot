@@ -55,7 +55,7 @@ export function appWorkspaces(ctx: Ctx, t: T): (Workspace & { key: AppKey })[] {
           ...link("purchases", "/purchases/bill-received", t("nav_bill_received")),
           ...(ctx.has("procurement") ? link("purchases", "/purchases/orders", t("nav_purchase_orders")) : []),
           ...link("purchases", "/purchases/bills", t("nav_bills")),
-          ...(ctx.has("procurement") ? link("purchases", "/purchases/received-bills", t("nav_receive_bill")) : []),
+          ...link("purchases", "/purchases/received-bills", t("nav_receive_bill")),
           ...link("partners", "/purchases/suppliers", t("nav_suppliers")),
           ...(ctx.has("procurement") ? link("purchases", "/purchases/tenders", t("nav_tender_report")) : []),
           ...link("purchases", "/purchases/reports", t("nav_vendor_reports")),

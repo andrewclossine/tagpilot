@@ -8,7 +8,9 @@ import { sp, type SearchParams } from "@/lib/actions";
 import { isUuid, localDateTime, timeZoneOf } from "@/lib/format";
 import { ConfirmButton } from "@/components/editors";
 import { ErrorNote, PageHead, Pill } from "@/components/ui";
-import { cancelProforma, convertProforma, markProformaSent, sendProformaEmail } from "../actions";
+import { savedSignature } from "@/lib/signature";
+import { SignaturePad } from "@/components/SignaturePad";
+import { cancelProforma, convertProforma, signProforma, submitProforma } from "../actions";
 import { ProformaForm } from "../ProformaForm";
 
 export const metadata = { title: "Proforma" };
@@ -42,6 +44,7 @@ export default async function ProformaPage({ params, searchParams }: { params: P
   const tz = timeZoneOf(ctx.company.country);
   const ref = p.revision ? `${p.number} Rev. ${p.revision}` : p.number;
   const status = p.status === "open" ? "draft" : p.status;
+  const [signer] = p.signedBy ? await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, p.signedBy)) : [];
   if (q("edit") && write) {
     return (
       <div className="stack">
@@ -63,6 +66,8 @@ export default async function ProformaPage({ params, searchParams }: { params: P
       <ErrorNote message={err(q("error"))} />
       {q("saved") ? <div className="note ok small">{t("saved")}</div> : null}
       {q("sent") ? <div className="note ok small">{t("pf_sent_to")} {q("sent")}</div> : null}
+      {q("signed") ? <div className="note ok small">{t("pf_signed_ok")}</div> : null}
+      {q("submitted") ? <div className="note ok small">{t("pf_submitted_ok")}</div> : null}
       <ol className="pf-steps">
         {(["draft", "sent", "converted"] as const).map((s, i) => {
           const order = { draft: 0, sent: 1, converted: 2, cancelled: -1 } as Record<string, number>;
@@ -90,21 +95,43 @@ export default async function ProformaPage({ params, searchParams }: { params: P
         {p.notes ? <div className="small">{p.notes}</div> : null}
       </div>
 
+      <div className="panel stack" id="sign">
+        <h2>{t("pf_sig_label")}</h2>
+        {p.signedAt ? (
+          <div className="row" style={{ gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+            {p.signature ? <img src={p.signature} alt={t("pf_sig_label")} style={{ height: 70, maxWidth: 240, objectFit: "contain", background: "#fff", border: "1px solid var(--line)", borderRadius: 6 }} /> : null}
+            <div>
+              <b>{signer?.name ?? ""}</b>{p.signerTitle ? <div className="small">{p.signerTitle}</div> : null}
+              <div className="small muted">{localDateTime(p.signedAt, tz)} · {t("pf_sig_electronic")}</div>
+            </div>
+          </div>
+        ) : <div className="note warn small">{t("pf_unsigned_help")}</div>}
+        {write ? (
+          <form action={signProforma} className="stack">
+            <input type="hidden" name="id" value={p.id} />
+            {p.signedAt ? <div className="small muted">{t("pf_sign_again_help")}</div> : null}
+            <label className="f" style={{ maxWidth: 360 }}>{t("pf_signer_title")}<input id="pf-signer-title" name="signerTitle" defaultValue={p.signerTitle} placeholder={t("pf_signer_title_ph")} /></label>
+            <SignaturePad saved={await savedSignature(db, ctx.user.id)} labels={{
+              help: t("sig_help"), clear: t("sig_clear"), upload: t("sig_upload"), redraw: t("sig_redraw"), remember: t("sig_remember"), required: t("err_signature"),
+            }} />
+            <div><button type="submit" className="btn primary">{t(p.signedAt ? "pf_sign_again" : "pf_sign")}</button></div>
+          </form>
+        ) : null}
+      </div>
+
       {write ? (
         <div className="grid2">
           <div className="panel stack">
             <h2>{t(status === "sent" ? "pf_send_again" : "pf_submit")}</h2>
-            <form action={sendProformaEmail} className="stack">
+            {!p.signedAt ? <div className="small muted">{t("pf_sign_first")} <a href="#sign">{t("pf_sign")} →</a></div> : <>
+            <form action={submitProforma} className="stack">
               <input type="hidden" name="id" value={p.id} />
-              <label className="f">{t("email")}<input id="pf-to" name="to" type="email" defaultValue={customer.email} required /></label>
-              <label className="f">{t("pdf_message")}<textarea id="pf-msg" name="message" rows={2} placeholder={t("pf_message_default")} /></label>
-              <div><button type="submit" className="btn primary">{t("pf_send_email")}</button></div>
+              {customer.linkedCompanyId ? <div className="small muted">{t("pf_submit_tagpilot")}</div>
+                : <div className="note warn small">{t("pf_submit_help")} <Link href={`/sales/customers?edit=${customer.id}#tagpilot-link`}>{t("pf_link_customer")} →</Link></div>}
+              <label className="f">{t("pf_handed_how")}<input id="pf-how" name="how" placeholder={t("pf_handed_placeholder")} /></label>
+              <div><button type="submit" className="btn primary">{t(status === "sent" ? "pf_send_again" : "pf_submit")}</button></div>
             </form>
-            <form action={markProformaSent} className="row" style={{ gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <input type="hidden" name="id" value={p.id} />
-              <label className="f" style={{ flex: 1, minWidth: 180 }}>{t("pf_handed_how")}<input id="pf-how" name="how" placeholder={t("pf_handed_placeholder")} /></label>
-              <button type="submit" className="btn">{t("pf_mark_sent")}</button>
-            </form>
+            </>}
           </div>
           <div className="panel stack">
             <h2>{t("pf_next")}</h2>

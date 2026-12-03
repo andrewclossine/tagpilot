@@ -12,15 +12,17 @@ import { nextNumber } from "@/lib/numbering";
 import { parseDocLines } from "@/lib/parse";
 import { audit } from "@/lib/audit";
 import { getI18n } from "@/lib/i18n";
-import { mailConfigured, sendMail } from "@/lib/mail";
-import { buildProformaPdf } from "@/lib/pdf-data";
+import { readSignature, rememberSignature } from "@/lib/signature";
+import { notifyTeam } from "@/lib/notify";
 
 const BASE = "/sales/proformas";
 const vatOf = (c: { vatRegistered: boolean; vatRate: number }) => (c.vatRegistered ? c.vatRate : 0);
 /** A proforma can change until it is invoiced or cancelled. */
 const LIVE = ["draft", "open", "sent"];
-const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
-const html = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!)).replace(/\n/g, "<br>");
+/** Any change takes the signature off: the person who signed agreed to what it said then, not to the new figures. */
+const UNSIGNED = { signedBy: null, signedAt: null, signature: null, signerTitle: "" };
+/** A proforma commits the organisation, so it goes to the customer only once someone has signed it. */
+const mustBeSigned = (p: { signedAt: Date | null }) => { if (!p.signedAt) throw new UserError("err_pf_unsigned"); };
 
 async function lockProforma(tx: Tx, companyId: string, id: string) {
   if (!isUuid(id)) throw new UserError("err_not_found");
@@ -61,10 +63,10 @@ export async function saveProforma(fd: FormData) {
             snapshot: { date: old.date, validUntil: old.validUntil, subtotal: old.subtotal, vat: old.vat, total: old.total, sentAt: old.sentAt?.toISOString() ?? null, sentTo: old.sentTo,
               lines: oldLines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, vatApplies: l.vatApplies, amount: l.amount })) },
           });
-          await tx.update(schema.proformas).set({ ...values, revision: old.revision + 1, status: "draft", sentAt: null, sentTo: "" }).where(eq(schema.proformas.id, pid));
+          await tx.update(schema.proformas).set({ ...values, revision: old.revision + 1, status: "draft", sentAt: null, sentTo: "", ...UNSIGNED }).where(eq(schema.proformas.id, pid));
           await audit(tx, ctx.company.id, ctx.user.id, "revise", "proforma", old.number, { revision: old.revision + 1, reason, from: old.total, to: totals.total });
         } else {
-          await tx.update(schema.proformas).set({ ...values, status: "draft" }).where(eq(schema.proformas.id, pid));
+          await tx.update(schema.proformas).set({ ...values, status: "draft", ...UNSIGNED }).where(eq(schema.proformas.id, pid));
         }
         await tx.delete(schema.proformaLines).where(eq(schema.proformaLines.proformaId, pid));
       } else {
@@ -84,50 +86,63 @@ export async function saveProforma(fd: FormData) {
   redirect(`${BASE}/${savedId}?saved=1`);
 }
 
-/** Submits the proforma to the customer by email, with its PDF attached. */
-export async function sendProformaEmail(fd: FormData) {
+/**
+ * Signs the proforma for the organisation: a drawn (or kept) signature, the signer's name and position, and the time.
+ * Signing again replaces the signature; saving a change removes it until someone signs again.
+ */
+export async function signProforma(fd: FormData) {
   const ctx = await requireWrite("sales");
   const id = str(fd, "id"), back = `${BASE}/${id}`;
-  const to = str(fd, "to").toLowerCase();
-  const { t, money } = await getI18n();
   try {
-    if (!isEmail(to)) throw new UserError("err_email_invalid");
-    if (!(await mailConfigured()) && process.env.NODE_ENV === "production") throw new UserError("err_mail_off");
+    const signature = readSignature(str(fd, "signature"));
+    const title = str(fd, "signerTitle").trim().slice(0, 120);
     const db = await getDb();
-    const [p] = await db.select().from(schema.proformas).where(and(eq(schema.proformas.id, id), eq(schema.proformas.companyId, ctx.company.id)));
-    if (!p || !LIVE.includes(p.status)) throw new UserError("err_voucher_state");
-    const [customer] = await db.select().from(schema.partners).where(eq(schema.partners.id, p.partnerId));
-    const { pdf, filename } = await buildProformaPdf(ctx, id);
-    const ref = p.revision ? `${p.number} Rev. ${p.revision}` : p.number;
-    const message = str(fd, "message") || `${t("pf_mail_body")} ${ref} (${money(p.total, 2)} ${ctx.company.currency}, ${t("pf_valid_until").toLowerCase()} ${p.validUntil}).`;
-    await sendMail(to, `${t("pf_proforma")} ${ref} - ${ctx.company.name}`,
-      `${t("reset_mail_hello")} ${customer.name},\n\n${message}\n\n${ctx.company.name}`,
-      `<p>${t("reset_mail_hello")} ${html(customer.name)},</p><p>${html(message)}</p><p>${html(ctx.company.name)}</p>`,
-      [{ filename, content: pdf, contentType: "application/pdf" }]);
-    await db.update(schema.proformas).set({ status: "sent", sentAt: new Date(), sentTo: to }).where(eq(schema.proformas.id, id));
-    if (!customer.email) await db.update(schema.partners).set({ email: to }).where(eq(schema.partners.id, customer.id));
-    await audit(db, ctx.company.id, ctx.user.id, "email", "proforma", ref, { to });
-  } catch (e) { fail(e, back); }
+    await db.transaction(async (tx) => {
+      const p = await lockProforma(tx, ctx.company.id, id);
+      if (!LIVE.includes(p.status)) throw new UserError("err_voucher_state");
+      await tx.update(schema.proformas).set({ signedBy: ctx.user.id, signedAt: new Date(), signature, signerTitle: title }).where(eq(schema.proformas.id, id));
+      await rememberSignature(tx, ctx.user.id, signature, fd.get("rememberSignature") === "on");
+      await audit(tx, ctx.company.id, ctx.user.id, "sign", "proforma", p.revision ? `${p.number} Rev. ${p.revision}` : p.number, { title });
+    });
+  } catch (e) { fail(e, `${back}#sign`); }
   revalidatePath(BASE);
-  redirect(withParam(back, "sent", to));
+  redirect(`${back}?signed=1`);
 }
 
-/** The proforma was handed over another way (printed, WhatsApp): it is recorded as submitted. */
-export async function markProformaSent(fd: FormData) {
+/**
+ * Submits the signed proforma to the customer. A customer on TAGPILOT sees it at once with its suppliers' documents,
+ * and the people who handle its purchases get an email saying a proforma arrived, with a link to open it there; the
+ * PDF itself stays in TAGPILOT. A customer not on TAGPILOT is recorded as given the proforma another way.
+ */
+export async function submitProforma(fd: FormData) {
   const ctx = await requireWrite("sales");
   const id = str(fd, "id"), back = `${BASE}/${id}`;
+  const how = str(fd, "how").trim().slice(0, 120);
+  let notify: { companyId: string; ref: string; total: number; validUntil: string } | null = null;
   try {
     const db = await getDb();
     await db.transaction(async (tx) => {
       const p = await lockProforma(tx, ctx.company.id, id);
       if (!LIVE.includes(p.status)) throw new UserError("err_voucher_state");
-      const how = str(fd, "how").slice(0, 120);
-      await tx.update(schema.proformas).set({ status: "sent", sentAt: new Date(), sentTo: how }).where(eq(schema.proformas.id, id));
-      await audit(tx, ctx.company.id, ctx.user.id, "submit", "proforma", p.number, { how });
+      mustBeSigned(p);
+      const [customer] = await tx.select().from(schema.partners).where(eq(schema.partners.id, p.partnerId));
+      const ref = p.revision ? `${p.number} Rev. ${p.revision}` : p.number;
+      const sentTo = [customer.linkedCompanyId ? "TAGPILOT" : "", how].filter(Boolean).join(" · ");
+      await tx.update(schema.proformas).set({ status: "sent", sentAt: new Date(), sentTo }).where(eq(schema.proformas.id, id));
+      await audit(tx, ctx.company.id, ctx.user.id, "submit", "proforma", ref, { how, tagpilot: !!customer.linkedCompanyId });
+      if (customer.linkedCompanyId) notify = { companyId: customer.linkedCompanyId, ref, total: p.total, validUntil: p.validUntil };
     });
   } catch (e) { fail(e, back); }
+  const n = notify as { companyId: string; ref: string; total: number; validUntil: string } | null;
+  if (n) {
+    const { t, money } = await getI18n();
+    const subject = `${t("pf_note_subject")} ${n.ref} - ${ctx.company.name}`;
+    await notifyTeam(n.companyId, "purchases", [], subject,
+      `${ctx.company.name} ${t("pf_note_body")} ${n.ref} (${money(n.total, 2)} ${ctx.company.currency}, ${t("pf_valid_until").toLowerCase()} ${n.validUntil}).`,
+      "/purchases/received-bills");
+  }
   revalidatePath(BASE);
-  redirect(`${back}?saved=1`);
+  redirect(withParam(back, "submitted", "1"));
 }
 
 /** The goods were delivered or the service rendered: the proforma becomes a draft invoice, to check and issue. */

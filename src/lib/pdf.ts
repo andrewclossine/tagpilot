@@ -122,6 +122,8 @@ export type InvoicePdfData = {
   customer: { name: string; tin: string; address: string; email: string; phone: string };
   lines: { description: string; quantity: number; unitPrice: number; vatApplies: boolean; amount: number }[];
   vatRate: number;
+  /** A proforma prints who signed it for the organisation, or an empty line to sign on paper. */
+  signature?: { label: string; name: string; title: string; at: string; image: string | null; electronically: string };
 };
 
 export function invoicePdf(d: InvoicePdfData): Promise<Buffer> {
@@ -148,6 +150,22 @@ export function invoicePdf(d: InvoicePdfData): Promise<Buffer> {
     if (d.invoice.notes) {
       doc.moveDown(0.5).font("Helvetica-Bold").fontSize(8).fillColor(MUTED).text(d.labels.notes.toUpperCase(), 50);
       doc.font("Helvetica").fontSize(9.5).fillColor(INK).text(d.invoice.notes, { width: 495 });
+    }
+    if (d.signature) {
+      const s = d.signature;
+      doc.moveDown(1.5);
+      // The signature block stays whole, on a new page if it would not fit.
+      if (doc.y > doc.page.height - 170) doc.addPage();
+      const x = 345, y = doc.y;
+      doc.font("Helvetica-Bold").fontSize(8).fillColor(MUTED).text(s.label.toUpperCase(), x, y, { width: 195 });
+      if (s.image) {
+        try { doc.image(Buffer.from(trimSignature(s.image).split(",")[1], "base64"), x, y + 14, { fit: [190, 52], align: "center", valign: "center" }); } catch { /* the name stands */ }
+      }
+      doc.moveTo(x, y + 70).lineTo(x + 195, y + 70).lineWidth(0.5).strokeColor(LINE).stroke();
+      doc.font("Helvetica-Bold").fontSize(9.5).fillColor(INK).text(s.name || " ", x, y + 75, { width: 195 });
+      if (s.title) doc.font("Helvetica").fontSize(8.5).fillColor(INK).text(s.title, x, doc.y, { width: 195 });
+      doc.font("Helvetica").fontSize(8).fillColor(MUTED).text([s.at, s.image ? s.electronically : ""].filter(Boolean).join(" · ") || " ", x, doc.y + 1, { width: 195 });
+      doc.x = 50;
     }
     footer(doc, d.labels.footer);
   });

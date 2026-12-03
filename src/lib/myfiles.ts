@@ -5,6 +5,7 @@ import type { FileFolder } from "@/db/schema";
 import type { Ctx } from "./auth";
 import type { Area } from "./roles";
 import { lastDayOfMonth } from "./format";
+import { incomingDocuments } from "./trade-links";
 
 /** The folders of My Files, in order, and the part of the books each belongs to. */
 export const FOLDERS: { key: FileFolder; area: Area }[] = [
@@ -85,6 +86,11 @@ export async function folderFiles(ctx: Ctx, folder: FileFolder, fromMonth: strin
     for (const x of sbs) { const f = a.get(x.attachmentId!); if (f) items.push({ id: `sb-${x.id}`, kind: "attachment", date: x.date, month: monthOf(x.date), name: `${x.reference} ${names.get(x.partnerId) ?? ""} - ${f.fileName}`, href: `/api/files/${f.id}`, label: "mf_k_supplier_bill", attachmentId: f.id }); }
     for (const x of pos) items.push({ id: `po-${x.id}`, kind: "generated", date: x.date, month: monthOf(x.date), name: pdfName(`${x.number} ${names.get(x.partnerId) ?? ""}`), href: `/api/pdf/po/${x.id}`, recordHref: `/procurement/orders/${x.id}`, label: "mf_k_po" });
     await entryFiles(["expense", "bill_payment"], "mf_k_expense");
+    // Invoices and proformas that suppliers on TAGPILOT sent to this organisation, printed as the supplier prints them.
+    const incoming = await incomingDocuments(db, c);
+    const within = (d: string) => d >= from && d <= to;
+    for (const { d, seller } of incoming.invoices) if (within(d.date)) items.push({ id: `in-inv-${d.id}`, kind: "generated", date: d.date, month: monthOf(d.date), name: pdfName(`${d.number} ${seller}`), href: `/api/pdf/incoming/invoice/${d.id}`, recordHref: "/purchases/received-bills", label: "mf_k_invoice" });
+    for (const { d, seller } of incoming.proformas) if (within(d.date)) items.push({ id: `in-pro-${d.id}`, kind: "generated", date: d.date, month: monthOf(d.date), name: pdfName(`${d.revision ? `${d.number} Rev${d.revision}` : d.number} ${seller}`), href: `/api/pdf/incoming/proforma/${d.id}`, recordHref: "/purchases/received-bills", label: "mf_k_proforma" });
   }
 
   if (folder === "banking") {
