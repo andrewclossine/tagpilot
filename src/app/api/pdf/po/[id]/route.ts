@@ -10,7 +10,7 @@ import { myOrder } from "@/lib/supplier-orders";
 
 /**
  * The purchase order to send to the supplier. Procurement and Accounting of the buyer can both print it, and the
- * supplier organisation it was issued to can open it from its own "Purchase orders received" page.
+ * supplier organisation it was issued to can open it from its own "Purchase orders received" page and My Files > Sales.
  */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await getCtx();
@@ -18,7 +18,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!isUuid(id)) return new Response("Not found", { status: 404 });
   const { t, lang } = await getI18n();
   const db = await getDb();
-  const row = await ownOrder(db, ctx, id) ?? (ctx.can("bidding") ? await myOrder(db, ctx.company.id, id) : undefined);
+  // A received order is also a sales document, so it is kept in My Files > Sales.
+  const row = await ownOrder(db, ctx, id) ?? (ctx.can("bidding") || ctx.can("sales") ? await myOrder(db, ctx.company.id, id) : undefined);
   if (!row) return new Response("Not found", { status: 404 });
   const { o, vendor, buyer } = row;
   const [project] = await db.select().from(schema.projects).where(eq(schema.projects.id, o.projectId));

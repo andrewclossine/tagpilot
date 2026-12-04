@@ -5,6 +5,7 @@ import type { FileFolder } from "@/db/schema";
 import type { Ctx } from "./auth";
 import type { Area } from "./roles";
 import { lastDayOfMonth } from "./format";
+import { myOrders } from "./supplier-orders";
 import { incomingDocuments } from "./trade-links";
 
 /** The folders of My Files, in order, and the part of the books each belongs to. */
@@ -72,6 +73,10 @@ export async function folderFiles(ctx: Ctx, folder: FileFolder, fromMonth: strin
     }
     for (const x of pro) items.push({ id: `pro-${x.id}`, kind: "generated", date: x.date, month: monthOf(x.date), name: pdfName(`${x.number} ${names.get(x.partnerId) ?? ""}`), href: `/api/pdf/proforma/${x.id}`, recordHref: `/sales/proformas/${x.id}`, label: "mf_k_proforma" });
     for (const x of cn) items.push({ id: `cn-${x.id}`, kind: "generated", date: x.date, month: monthOf(x.date), name: pdfName(`${x.number} ${names.get(x.partnerId) ?? ""}`), href: `/api/pdf/credit-note/${x.id}`, label: "mf_k_credit_note" });
+    // Purchase orders that customers on TAGPILOT issued to this organisation, printed as the buyer prints them.
+    for (const { o, buyer } of await myOrders(db, c)) {
+      if (o.date >= from && o.date <= to) items.push({ id: `rpo-${o.id}`, kind: "generated", date: o.date, month: monthOf(o.date), name: pdfName(`${o.number} ${buyer}`), href: `/api/pdf/po/${o.id}`, recordHref: ctx.can("bidding") ? `/my-orders/${o.id}` : undefined, label: "mf_k_po_received" });
+    }
   }
 
   if (folder === "purchases") {
