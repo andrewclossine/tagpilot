@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Daily backup of TAGPILOT on the server: its database and uploaded files.
 # The service stops for a few seconds so the database is copied in a consistent state, and always starts again.
-# Installed as /usr/local/sbin/tagpilot-backup, run by /etc/cron.d/tagpilot-backup. Keeps the newest 14 copies.
+# Installed as /usr/local/sbin/tagpilot-backup, run by /etc/cron.d/tagpilot-backup. Keeps the newest 3 copies.
 set -euo pipefail
 dest=/var/backups/tagpilot
-keep=14
+keep=3
 stamp="$(date +%Y-%m-%d-%H%M)"
 file="$dest/tagpilot-$stamp.tgz"
 mkdir -p "$dest"
