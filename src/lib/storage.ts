@@ -17,10 +17,10 @@ export async function storageUsed(db: Db | Tx, companyId: string): Promise<numbe
 export async function storageLimit(db: Db | Tx, companyId: string): Promise<number> {
   const [c] = await db.select().from(schema.companies).where(and(eq(schema.companies.id, companyId)));
   if (!c) return 0;
-  // The free trial has the largest storage; once paid, the package chosen and paid for.
+  // During the free trial, the package the organisation chose; once paid, held to the package it paid for.
   const paid = !!c.paidUntil && c.paidUntil.getTime() > Date.now();
-  if (!paid) return storageBytes("premium");
   const want = chosenPlan(c).storage;
+  if (!paid) return storageBytes(want);
   return storageBytes(Object.keys(c.paidTiers ?? {}).length ? lowerTier(want, chosenPlan({ ...c, storageTier: c.paidStorageTier }).storage) : want);
 }
 

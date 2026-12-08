@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, inArray, isNotNull, lte, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { FileFolder } from "@/db/schema";
 import type { Ctx } from "./auth";
@@ -126,6 +126,44 @@ export async function folderFiles(ctx: Ctx, folder: FileFolder, fromMonth: strin
   for (const { u, a } of ups) items.push({ id: `up-${u.id}`, kind: "upload", date: u.createdAt.toISOString().slice(0, 10), month: u.month, name: a.fileName, href: `/api/files/${a.id}`, label: "mf_k_upload", attachmentId: a.id, uploadId: u.id });
 
   return items.sort((x, y) => (x.date === y.date ? x.name.localeCompare(y.name) : y.date.localeCompare(x.date)));
+}
+
+// ---------- folders of the organisation's own ----------
+
+/**
+ * Folders an organisation made for itself hold only files put in by hand, with no months. Everyone who uses My Files
+ * sees them; whoever may add files to any folder may add to them and make new ones; the person who made a folder, or
+ * an administrator, renames or deletes it (once it is empty).
+ */
+export const canSeeOwnFolders = (ctx: Ctx) => ctx.role !== "supplier" && myFolders(ctx).length > 0;
+export const canWriteOwnFolders = (ctx: Ctx) => ctx.role !== "supplier" && FOLDERS.some((f) => ctx.can(f.area, "write"));
+export const canManageOwnFolder = (ctx: Ctx, f: { createdBy: string | null }) => canWriteOwnFolders(ctx) && (ctx.isAdmin || f.createdBy === ctx.user.id);
+export const FOLDER_NAME_MAX = 60;
+
+/** The organisation's own folders, by name, with how many files each holds. */
+export async function ownFolders(ctx: Ctx) {
+  const db = await getDb();
+  const rows = await db.select({ f: schema.fileFolders, n: count(schema.fileUploads.id) }).from(schema.fileFolders)
+    .leftJoin(schema.fileUploads, eq(schema.fileUploads.customFolderId, schema.fileFolders.id))
+    .where(eq(schema.fileFolders.companyId, ctx.company.id)).groupBy(schema.fileFolders.id).orderBy(asc(sql`lower(${schema.fileFolders.name})`));
+  return rows.map(({ f, n }) => ({ ...f, files: Number(n) }));
+}
+
+/** One folder of the organisation's own, or undefined when it is not theirs. */
+export async function ownFolder(ctx: Ctx, id: string) {
+  const db = await getDb();
+  const [f] = await db.select().from(schema.fileFolders).where(and(eq(schema.fileFolders.id, id), eq(schema.fileFolders.companyId, ctx.company.id)));
+  return f;
+}
+
+/** Every file in one of the organisation's own folders, newest first. */
+export async function ownFolderFiles(ctx: Ctx, folderId: string): Promise<FileItem[]> {
+  const db = await getDb();
+  const ups = await db.select({ u: schema.fileUploads, a: schema.attachments }).from(schema.fileUploads)
+    .innerJoin(schema.attachments, eq(schema.attachments.id, schema.fileUploads.attachmentId))
+    .where(and(eq(schema.fileUploads.companyId, ctx.company.id), eq(schema.fileUploads.customFolderId, folderId)))
+    .orderBy(desc(schema.fileUploads.createdAt));
+  return ups.map(({ u, a }) => ({ id: `up-${u.id}`, kind: "upload", date: u.createdAt.toISOString().slice(0, 10), month: u.month, name: a.fileName, href: `/api/files/${a.id}`, label: "mf_k_upload", attachmentId: a.id, uploadId: u.id }));
 }
 
 /** Names inside a zip must be unique and safe. */

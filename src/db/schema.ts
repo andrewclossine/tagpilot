@@ -1481,16 +1481,29 @@ export const fsNotes = pgTable("fs_notes", {
 // ---------- my files ----------
 export type FileFolder = "purchases" | "sales" | "banking" | "inventory" | "assets" | "employees" | "reports";
 
-/** A file someone put into a My Files folder by hand. The documents the system makes or holds are listed beside them. */
+/** A folder an organisation made for itself in My Files, beside the fixed ones. It holds only files put in by hand. */
+export const fileFolders = pgTable("file_folders", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: created(),
+}, (t) => [uniqueIndex("file_folders_name").on(t.companyId, sql`lower(${t.name})`)]);
+
+/**
+ * A file someone put into a My Files folder by hand. The documents the system makes or holds are listed beside them.
+ * In a folder of the organisation's own, `folder` is "custom" and `customFolderId` says which.
+ */
 export const fileUploads = pgTable("file_uploads", {
   id: uuid("id").primaryKey().defaultRandom(),
   companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
-  folder: text("folder").$type<FileFolder>().notNull(),
+  folder: text("folder").$type<FileFolder | "custom">().notNull(),
+  customFolderId: uuid("custom_folder_id").references(() => fileFolders.id, { onDelete: "cascade" }),
   month: text("month").notNull(), // YYYY-MM
   attachmentId: uuid("attachment_id").notNull().references(() => attachments.id, { onDelete: "cascade" }),
   uploadedBy: uuid("uploaded_by").references(() => users.id),
   createdAt: created(),
-}, (t) => [index("file_uploads_folder").on(t.companyId, t.folder, t.month)]);
+}, (t) => [index("file_uploads_folder").on(t.companyId, t.folder, t.month), index("file_uploads_custom").on(t.customFolderId)]);
 
 // ---------- e-signature ----------
 export type EsignStatus = "draft" | "sent" | "completed" | "declined" | "voided";

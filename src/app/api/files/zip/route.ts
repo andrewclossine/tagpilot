@@ -3,7 +3,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { getCtx } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
-import { folderFiles, isFolder, folderArea, uniqueNames } from "@/lib/myfiles";
+import { canSeeOwnFolders, folderFiles, isFolder, folderArea, ownFolder, ownFolderFiles, uniqueNames } from "@/lib/myfiles";
+import { isUuid } from "@/lib/format";
 import { readAttachment } from "@/lib/storage";
 
 const MAX_FILES = 500;
@@ -12,11 +13,13 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 /**
  * A folder of My Files as a zip: one month, or a whole year with a folder per month. Attached files are read from
  * storage; printed documents are made by the same address that opens them, with the reader's own sign-in, so the zip
- * holds exactly what they may open one by one.
+ * holds exactly what they may open one by one. A folder of the organisation's own (folderId) is zipped whole.
  */
 export async function GET(req: Request) {
   const ctx = await getCtx();
   const url = new URL(req.url);
+  const folderId = url.searchParams.get("folderId");
+  if (folderId !== null) return ownFolderZip(ctx, folderId);
   const folder = url.searchParams.get("folder") ?? "", from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to") ?? "";
   if (!isFolder(folder) || !MONTH.test(from) || !MONTH.test(to) || from > to || !ctx.can(folderArea(folder))) return new Response("Not found", { status: 404 });
   const { t } = await getI18n();
@@ -51,5 +54,28 @@ export async function GET(req: Request) {
   const label = `${t(`mf_f_${folder}` as never)} ${from === to ? from : from.slice(0, 4) === to.slice(0, 4) && from.endsWith("-01") && to.endsWith("-12") ? from.slice(0, 4) : `${from} - ${to}`}`;
   return new Response(new Uint8Array(body), {
     headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${encodeURIComponent(label)}.zip"`, "Cache-Control": "private, no-store" },
+  });
+}
+
+/** A folder of the organisation's own as one zip: only files put in by hand, read from storage. */
+async function ownFolderZip(ctx: Awaited<ReturnType<typeof getCtx>>, folderId: string) {
+  const folder = isUuid(folderId) && canSeeOwnFolders(ctx) ? await ownFolder(ctx, folderId) : undefined;
+  if (!folder) return new Response("Not found", { status: 404 });
+  const items = (await ownFolderFiles(ctx, folderId)).slice(0, MAX_FILES);
+  const db = await getDb();
+  const ids = items.flatMap((i) => (i.attachmentId ? [i.attachmentId] : []));
+  const paths = new Map((ids.length ? await db.select({ id: schema.attachments.id, path: schema.attachments.storagePath }).from(schema.attachments)
+    .where(and(eq(schema.attachments.companyId, ctx.company.id), inArray(schema.attachments.id, ids))) : []).map((a) => [a.id, a.path]));
+  const zip = new JSZip();
+  const names = uniqueNames(items);
+  for (const [i, it] of items.entries()) {
+    try {
+      const p = it.attachmentId ? paths.get(it.attachmentId) : undefined;
+      if (p) zip.file(names[i], await readAttachment(p));
+    } catch (e) { console.error("my files zip: skipped", it.href, (e as Error).message); }
+  }
+  const body = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  return new Response(new Uint8Array(body), {
+    headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${encodeURIComponent(folder.name)}.zip"`, "Cache-Control": "private, no-store" },
   });
 }
