@@ -288,6 +288,13 @@
       "when": 1796733909171,
       "tag": "0040_custom_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796828607111,
+      "tag": "0041_sub_accounts",
+      "breakpoints": true
     }
   ]
 }

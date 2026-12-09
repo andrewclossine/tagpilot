@@ -11,6 +11,8 @@ import { ConfirmButton } from "@/components/editors";
 import { ErrorNote, PageHead } from "@/components/ui";
 import { addSuggestedAccounts, deleteAccount, saveAccount } from "../settings/actions";
 import { companyChart } from "@/lib/setup";
+import { treeOrder, withDescendants } from "@/lib/account-tree";
+import { SubAccountPicker } from "./SubAccountPicker";
 
 export const metadata = { title: "Chart of accounts" };
 
@@ -32,6 +34,13 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
   const editing = accounts.find((a) => a.id === q("edit"));
   const canEdit = ctx.can("accounts", "write");
   const sign = (type: string) => (type === "asset" || type === "expense" ? 1 : -1);
+  // A parent shows its own balance plus its sub-accounts', as the reports do.
+  const own = (id: string) => bal.get(id)?.net ?? 0;
+  const withSubs = (id: string) => [...withDescendants(id, accounts)].reduce((s, x) => s + own(x), 0);
+  const hasSubs = new Set(accounts.flatMap((a) => (a.parentId ? [a.parentId] : [])));
+  // Accounts it may sit under: same main type (the form narrows to it), never itself or one of its own sub-accounts.
+  const blocked = editing ? withDescendants(editing.id, accounts) : new Set<string>();
+  const parents = treeOrder(accounts.filter((a) => !blocked.has(a.id))).map(({ a, depth }) => ({ id: a.id, type: a.type, label: `${"  ".repeat(depth)}${a.code} ${accName(a)}` }));
   return (
     <div className="stack">
       <PageHead title={t("nav_coa")}>
@@ -52,16 +61,16 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
           <thead><tr><th>{t("code")}</th><th>{t("name")}</th><th>{t("acc_pick_kind")}</th><th className="num">{t("balance")} ({ctx.company.currency})</th><th /></tr></thead>
           <tbody>
             {TYPES.map((ty) => {
-              const list = accounts.filter((a) => a.type === ty);
-              const total = list.reduce((s, a) => s + (bal.get(a.id)?.net ?? 0) * sign(ty), 0);
+              const list = treeOrder(accounts.filter((a) => a.type === ty));
+              const total = list.reduce((s, { a }) => s + own(a.id) * sign(ty), 0);
               return [
                 <tr key={ty} className="sub"><td colSpan={3}>{t(`t_${ty}`)}</td><td className="num">{money(total)}</td><td /></tr>,
-                ...list.map((a) => (
+                ...list.map(({ a, depth }) => (
                   <tr key={a.id} style={{ opacity: a.isActive ? 1 : 0.5 }}>
                     <td><code className="k">{a.code}</code></td>
-                    <td><Link className="rowlink" href={`/reports/gl?account=${a.id}&from=${today().slice(0, 4)}-01-01&to=${today()}`}>{accName(a)}</Link></td>
-                    <td className="small">{t(`acck_${kindOf(a)}` as Key)}</td>
-                    <td className="num">{money((bal.get(a.id)?.net ?? 0) * sign(ty))}</td>
+                    <td style={depth ? { paddingLeft: 12 + depth * 22 } : undefined}>{depth ? <span className="muted" aria-hidden="true">↳ </span> : null}<Link className="rowlink" href={`/reports/gl?account=${a.id}&from=${today().slice(0, 4)}-01-01&to=${today()}`}>{accName(a)}</Link></td>
+                    <td className="small">{t(`acck_${kindOf(a)}` as Key)}{depth ? <span className="muted"> · {t("acc_sub")}</span> : null}</td>
+                    <td className="num">{hasSubs.has(a.id) ? <b title={t("acc_with_subs")}>{money(withSubs(a.id) * sign(ty))}</b> : money(own(a.id) * sign(ty))}</td>
                     <td style={{ whiteSpace: "nowrap" }}>{canEdit ? <>
                       <a className="btn ghost sm" href={`/accounts?edit=${a.id}#acc`}>{t("edit")}</a>
                       <form action={deleteAccount} style={{ display: "inline" }}><input type="hidden" name="id" value={a.id} />
@@ -85,7 +94,9 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
               {TYPES.map((ty) => <optgroup key={ty} label={t(`t_${ty}`)}>{ACCOUNT_KINDS.filter((k) => KIND_SPEC[k].type === ty).map((k) => <option key={k} value={k}>{t(`acck_${k}` as Key)}</option>)}</optgroup>)}
             </select></label>
             <label className="f">{t("status")}<select id="a-act" name="isActive" defaultValue={editing?.isActive === false ? "0" : "1"}><option value="1">{t("active")}</option><option value="0">{t("inactive")}</option></select></label>
+            <SubAccountPicker label={t("acc_parent")} none={t("acc_parent_none")} parents={parents} value={editing?.parentId ?? ""} kinds={Object.fromEntries(ACCOUNT_KINDS.map((k) => [k, KIND_SPEC[k].type]))} />
           </div>
+          <div className="small muted">{t("acc_parent_help")}</div>
           <div className="row"><button type="submit" className="btn primary">{t("save")}</button>{editing ? <a className="btn ghost" href="/accounts">{t("cancel")}</a> : null}</div>
         </form>
       ) : null}

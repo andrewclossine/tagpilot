@@ -341,7 +341,7 @@ export function reportPdf(d: ReportPdfData): Promise<Buffer> {
       else { while (span < r.cells.length && r.cells[span] === null) span++; while (span > 1 && cols[span - 1]?.type !== "text") span--; }
       const bold = r.style !== "line";
       doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(r.style === "total" ? fontSize + 0.5 : fontSize);
-      const indent = r.indent ? 10 : 0;
+      const indent = (r.indent ? 10 : 0) + (r.depth ?? 0) * 10;
       const labelW = (span >= cols.length ? W : xs[span] - left) - 8 - indent;
       const parts = r.cells.slice(span).map((v, k) => ({ i: k + span, text: show(v, k + span) }));
       const h = Math.max(doc.heightOfString(show(r.cells[0], 0) || " ", { width: Math.max(labelW, 20) }), ...parts.map((p) => doc.heightOfString(p.text || " ", { width: widths[p.i] - 8 }))) + (r.style === "head" ? 9 : 5);

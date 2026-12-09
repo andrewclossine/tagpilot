@@ -14,6 +14,7 @@ import { saveAttachment } from "@/lib/storage";
 import type { AccountSubtype, AccountType } from "@/db/schema";
 import { assertProjectSlot } from "@/lib/limits";
 import { isAccountKind, KIND_SPEC, type AccountKind } from "@/lib/account-kinds";
+import { withDescendants } from "@/lib/account-tree";
 import { getI18n } from "@/lib/i18n";
 
 
@@ -93,10 +94,22 @@ export async function saveAccount(fd: FormData) {
   const [prev] = id ? await db0.select({ nameEn: schema.accounts.nameEn, nameFr: schema.accounts.nameFr }).from(schema.accounts).where(and(eq(schema.accounts.id, id), eq(schema.accounts.companyId, ctx.company.id))) : [];
   const nameEn = lang === "fr" ? (prev?.nameEn || name) : name;
   const nameFr = lang === "fr" ? name : (prev?.nameFr && prev.nameFr !== prev.nameEn ? prev.nameFr : name);
-  const values = { code: str(fd, "code"), nameEn, nameFr, type, subtype: sub as AccountSubtype, kind, isActive: str(fd, "isActive") !== "0" };
+  const parentId = str(fd, "parentId") || null;
+  const values = { code: str(fd, "code"), nameEn, nameFr, type, subtype: sub as AccountSubtype, kind, isActive: str(fd, "isActive") !== "0", parentId };
   try {
     if (!values.code || !values.nameEn || !/^[A-Za-z0-9._-]+$/.test(values.code)) throw new UserError("err_required");
     const db = await getDb();
+    // A sub-account sits under an account of the same main type, never under itself or one of its own sub-accounts.
+    const all = await db.select({ id: schema.accounts.id, parentId: schema.accounts.parentId, code: schema.accounts.code, type: schema.accounts.type })
+      .from(schema.accounts).where(eq(schema.accounts.companyId, ctx.company.id));
+    if (parentId) {
+      const parent = all.find((a) => a.id === parentId);
+      if (!parent) throw new UserError("err_not_found");
+      if (parent.type !== type) throw new UserError("err_acc_parent_type");
+      if (id && withDescendants(id, all).has(parentId)) throw new UserError("err_acc_parent_loop");
+    }
+    // Its own sub-accounts must keep the same main type.
+    if (id && all.some((a) => a.parentId === id && a.type !== type)) throw new UserError("err_acc_subs_type");
     if (id) await db.update(schema.accounts).set(values).where(and(eq(schema.accounts.id, id), eq(schema.accounts.companyId, ctx.company.id)));
     else await db.insert(schema.accounts).values({ ...values, companyId: ctx.company.id });
     await audit(db, ctx.company.id, ctx.user.id, id ? "update" : "create", "account", values.code);
@@ -113,6 +126,8 @@ export async function deleteAccount(fd: FormData) {
     const [{ n }] = await db.select({ n: sql<number>`(select count(*) from journal_lines where account_id = ${id}) + (select count(*) from invoice_lines where account_id = ${id}) + (select count(*) from bill_lines where account_id = ${id}) + (select count(*) from bank_lines where account_id = ${id}) + (select count(*) from budgets where account_id = ${id})` })
       .from(schema.accounts).where(and(eq(schema.accounts.id, id), eq(schema.accounts.companyId, ctx.company.id)));
     if (Number(n)) throw new UserError("err_in_use");
+    const [sub] = await db.select({ id: schema.accounts.id }).from(schema.accounts).where(and(eq(schema.accounts.parentId, id), eq(schema.accounts.companyId, ctx.company.id))).limit(1);
+    if (sub) throw new UserError("err_acc_has_subs");
     await db.delete(schema.accounts).where(and(eq(schema.accounts.id, id), eq(schema.accounts.companyId, ctx.company.id)));
   } catch (e) { fail(e, "/accounts"); }
   revalidatePath("/accounts");

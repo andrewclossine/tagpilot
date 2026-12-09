@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { balances, listAccounts } from "./ledger";
+import { rootOf } from "./account-tree";
 import { addDays, lastDayOfMonth, round2 } from "./format";
 import type { Key, T } from "./i18n";
 
@@ -18,6 +19,7 @@ export type Row = {
   cells: Cell[];
   links?: Record<number, string>; // column index -> where that cell leads
   indent?: boolean;
+  depth?: number; // how far below its parent account a sub-account sits (0 or missing: not a sub-account)
 };
 export type Report = { columns: Column[]; rows: Row[]; period: string; note?: string };
 
@@ -88,7 +90,6 @@ export async function ledgerLines(db: Db, companyId: string, from: string, to: s
 
 /** Income, liabilities and equity read as credit minus debit; assets and expenses as debit minus credit. */
 export const natural = (a: { type: string }, net: number) => round2(a.type === "asset" || a.type === "expense" ? net : -net);
-const isCostOfSales = (a: Account) => a.type === "expense" && a.code.startsWith("5");
 const anyValue = (v: number[]) => v.some((n) => n !== 0);
 const addUp = (rows: number[][], n: number) => Array.from({ length: n }, (_, i) => round2(rows.reduce((s, r) => s + r[i], 0)));
 const minus = (a: number[], b: number[]) => a.map((v, i) => round2(v - b[i]));
@@ -137,6 +138,43 @@ export async function buildFinancialReport(
   const accounts = await listAccounts(db, companyId);
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const label = (a: Account) => `${a.code} ${accName(a)}`;
+  // A sub-account goes where its top account goes: cost of sales, non-current assets...
+  const root = (a: Account) => rootOf(a, byId);
+  const isCostOfSales = (a: Account) => a.type === "expense" && root(a).code.startsWith("5");
+  const place = (a: Account, fixedAll: Set<string>) => placeOf(root(a), fixedAll);
+  /**
+   * One section's accounts as rows, each parent with its sub-accounts beneath it and a total of them all. An account
+   * with nothing in any column is left out, and a parent whose sub-accounts are all empty shows as a plain line.
+   */
+  const treeRows = (list: Account[], values: (a: Account) => number[], n: number, link: (a: Account) => string) => {
+    const ids = new Set(list.map((a) => a.id));
+    const kids = new Map<string, Account[]>();
+    const roots: Account[] = [];
+    for (const a of list) {
+      if (a.parentId && a.parentId !== a.id && ids.has(a.parentId)) kids.set(a.parentId, [...(kids.get(a.parentId) ?? []), a]);
+      else roots.push(a);
+    }
+    const seen = new Set<string>();
+    const walk = (a: Account, depth: number): { rows: Row[]; total: number[]; any: boolean } => {
+      seen.add(a.id);
+      const own = values(a);
+      const subs = (kids.get(a.id) ?? []).filter((k) => !seen.has(k.id)).map((k) => walk(k, depth + 1)).filter((s) => s.any);
+      const line = (title: string, v: number[], d: number): Row => ({ style: "line", indent: true, depth: d, cells: [title, ...v], links: { 0: link(a) } });
+      if (!subs.length) return anyValue(own) ? { rows: [line(label(a), own, depth)], total: own, any: true } : { rows: [], total: own, any: false };
+      const total = addUp([own, ...subs.map((s) => s.total)], n);
+      return {
+        rows: [
+          { style: "group", indent: true, depth, cells: [label(a)], links: { 0: link(a) } },
+          ...(anyValue(own) ? [line(`${label(a)} - ${t("acc_own_part")}`, own, depth + 1)] : []),
+          ...subs.flatMap((s) => s.rows),
+          { style: "sub", indent: true, depth, cells: [`${t("total")} ${label(a)}`, ...total] },
+        ],
+        total, any: true,
+      };
+    };
+    const parts = roots.map((r) => walk(r, 0)).filter((p) => p.any);
+    return { rows: parts.flatMap((p) => p.rows), total: addUp(parts.map((p) => p.total), n), any: parts.length > 0 };
+  };
   const gl = (a: Account) => `/reports/gl?from=${from}&to=${to}&account=${a.id}`;
   const journal = (id: string) => `/txn/${id}`; // opens the document behind the entry
   const period = `${from} → ${to}`;
@@ -148,10 +186,7 @@ export async function buildFinancialReport(
 
   /** Income statement rows for any number of amount columns. */
   const plRows = (values: (a: Account) => number[], n: number): Row[] => {
-    const section = (list: Account[]) => {
-      const rows = list.map((a) => ({ a, v: values(a) })).filter((r) => anyValue(r.v));
-      return { rows: rows.map((r): Row => ({ style: "line", indent: true, cells: [label(r.a), ...r.v], links: { 0: gl(r.a) } })), total: addUp(rows.map((r) => r.v), n), any: rows.length > 0 };
-    };
+    const section = (list: Account[]) => treeRows(list, values, n, gl);
     const inc = section(accounts.filter((a) => a.type === "income"));
     const cost = section(accounts.filter(isCostOfSales));
     const exp = section(accounts.filter((a) => a.type === "expense" && !isCostOfSales(a)));
@@ -179,16 +214,13 @@ export async function buildFinancialReport(
     const earlier = await Promise.all(dates.map((d) => balances(db, companyId, { to: addDays(`${d.slice(0, 4)}-01-01`, -1) })));
     const n = dates.length;
     const values = (a: Account) => maps.map((m) => natural(a, m.get(a.id)?.net ?? 0));
-    const section = (list: Account[]) => {
-      const rows = list.map((a) => ({ a, v: values(a) })).filter((r) => anyValue(r.v));
-      return { rows: rows.map((r): Row => ({ style: "line", indent: true, cells: [label(r.a), ...r.v], links: { 0: `/reports/gl?from=${from}&to=${dates[0]}&account=${r.a.id}` } })), total: addUp(rows.map((r) => r.v), n), any: rows.length > 0 };
-    };
-    const place = (...names: string[]) => accounts.filter((a) => names.includes(placeOf(a, fixed.all)));
-    const curA = section(place("cash", "receivable", "inventory", "other_current_asset"));
-    const nonA = section(place("non_current_asset"));
-    const curL = section(place("payable", "other_current_liability"));
-    const nonL = section(place("non_current_liability"));
-    const eq_ = section(place("equity"));
+    const section = (list: Account[]) => treeRows(list, values, n, (a) => `/reports/gl?from=${from}&to=${dates[0]}&account=${a.id}`);
+    const placed = (...names: string[]) => accounts.filter((a) => names.includes(place(a, fixed.all)));
+    const curA = section(placed("cash", "receivable", "inventory", "other_current_asset"));
+    const nonA = section(placed("non_current_asset"));
+    const curL = section(placed("payable", "other_current_liability"));
+    const nonL = section(placed("non_current_liability"));
+    const eq_ = section(placed("equity"));
     const prior = earlier.map((m) => resultOf(accounts, m));
     const year = maps.map((m, i) => round2(resultOf(accounts, m) - prior[i]));
     const assets = addUp([curA.total, nonA.total], n), liabilities = addUp([curL.total, nonL.total], n);
@@ -349,7 +381,7 @@ export async function buildFinancialReport(
     case "bs-summary": {
       const fixed = await fixedAssetCodes(db, companyId);
       const m = await balances(db, companyId, { to });
-      const of = (...names: string[]) => round2(accounts.filter((a) => names.includes(placeOf(a, fixed.all))).reduce((s, a) => s + natural(a, m.get(a.id)?.net ?? 0), 0));
+      const of = (...names: string[]) => round2(accounts.filter((a) => names.includes(place(a, fixed.all))).reduce((s, a) => s + natural(a, m.get(a.id)?.net ?? 0), 0));
       const line = (title: string, v: number): Row[] => (v ? [{ style: "line", indent: true, cells: [title, v] }] : []);
       const current = of("cash", "receivable", "inventory", "other_current_asset"), nonCurrent = of("non_current_asset");
       const liabilities = of("payable", "other_current_liability", "non_current_liability");
@@ -421,8 +453,8 @@ export async function buildFinancialReport(
       const move = await balances(db, companyId, { from, to });
       const openMap = await balances(db, companyId, { to: addDays(from, -1) });
       const moved = (a: Account) => move.get(a.id)?.net ?? 0;
-      const place = (a: Account) => placeOf(a, fixed.all);
-      const isCash = (a: Account) => place(a) === "cash";
+      const where = (a: Account) => place(a, fixed.all);
+      const isCash = (a: Account) => where(a) === "cash";
       const isCodeOf = (...codes: string[]) => (a: Account) => codes.includes(a.code);
       const total = (list: Account[], f: (a: Account) => number) => round2(list.reduce((s, a) => s + f(a), 0));
 
@@ -431,12 +463,12 @@ export async function buildFinancialReport(
       // Gains are credits, so a gain is negative here: taking it out of the result lowers operating cash.
       const disposal = total(accounts.filter(isCodeOf("4800", "6800")), moved);
       const cashEffect = (a: Account) => round2(-moved(a));
-      const working = accounts.filter((a) => ["receivable", "inventory", "other_current_asset", "payable", "other_current_liability"].includes(place(a)) && moved(a));
+      const working = accounts.filter((a) => ["receivable", "inventory", "other_current_asset", "payable", "other_current_liability"].includes(where(a)) && moved(a));
       // Exchange differences on cash are not cash earned: they get a line of their own (IAS 7.28).
       const exchange = total(accounts.filter(isCodeOf("4850", "6850")), moved);
       const operating = round2(result + depreciation + disposal + exchange + total(working, cashEffect));
 
-      const longAssets = accounts.filter((a) => place(a) === "non_current_asset");
+      const longAssets = accounts.filter((a) => where(a) === "non_current_asset");
       const revaluation = accounts.filter(isCodeOf("3300"));
       // Depreciation, disposal results and revaluations move these accounts without moving any cash.
       const investing = round2(total(longAssets, cashEffect) - depreciation - disposal + total(revaluation, cashEffect));
@@ -447,7 +479,7 @@ export async function buildFinancialReport(
       const proceeds = round2(lines.filter((l) => { const a = byId.get(l.accountId); return a && isCash(a) && disposalEntries.has(l.entryId); }).reduce((s, l) => s + l.debit - l.credit, 0));
       const purchases = round2(investing - proceeds);
 
-      const financingAccounts = accounts.filter((a) => (place(a) === "non_current_liability" || (a.type === "equity" && a.code !== "3300")) && moved(a));
+      const financingAccounts = accounts.filter((a) => (where(a) === "non_current_liability" || (a.type === "equity" && a.code !== "3300")) && moved(a));
       const financing = total(financingAccounts, cashEffect);
       const net = round2(operating + investing + financing - exchange);
       const opening = total(accounts.filter(isCash), (a) => openMap.get(a.id)?.net ?? 0);
@@ -499,7 +531,7 @@ export async function reportWorkbook(report: Report, title: string, company: str
     const row = ws.addRow(r.cells.map((c) => c ?? ""));
     if (r.style !== "line") row.font = { bold: true };
     if (r.style === "total") row.eachCell((c) => { c.border = { top: { style: "thin" } }; });
-    if (r.indent) row.getCell(1).alignment = { indent: 1 };
+    if (r.indent) row.getCell(1).alignment = { indent: 1 + (r.depth ?? 0) };
   }
   report.columns.forEach((c, i) => {
     const col = ws.getColumn(i + 1);

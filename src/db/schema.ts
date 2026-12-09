@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean, date, doublePrecision, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 // Amounts are stored with two decimals and read back as JS numbers.
@@ -144,7 +145,10 @@ export const accounts = pgTable("accounts", {
   taxLine: text("tax_line"), // income tax working paper line; empty uses the default for the account
   currency: text("currency"), // a money account held in a foreign currency; empty is the company's own currency
   isActive: boolean("is_active").notNull().default(true),
-}, (t) => [uniqueIndex("accounts_company_code").on(t.companyId, t.code)]);
+  // A sub-account sits under another account of the same main type (accumulated depreciation under its asset): the
+  // reports show it beneath its parent with the parent's total, and it takes the parent's place on the statements.
+  parentId: uuid("parent_id").references((): AnyPgColumn => accounts.id, { onDelete: "set null" }),
+}, (t) => [uniqueIndex("accounts_company_code").on(t.companyId, t.code), index("accounts_parent").on(t.parentId)]);
 
 export const partners = pgTable("partners", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -35,7 +35,7 @@ export function ReportTable({ report, money }: { report: Report; money: (n: numb
           };
           return (
             <tr key={n} className={[CLASS[r.style], rowHref ? "rowclick" : ""].filter(Boolean).join(" ") || undefined}>
-              <td colSpan={span} className={r.indent ? "rindent" : undefined}>{content(r.cells[0], 0)}</td>
+              <td colSpan={span} className={r.indent ? "rindent" : undefined} style={r.depth ? { paddingLeft: 22 + r.depth * 18 } : undefined}>{content(r.cells[0], 0)}</td>
               {cells.map((v, i) => { const col = i + span; return <td key={col} className={report.columns[col]?.type === "text" ? undefined : "num"}>{content(v, col)}</td>; })}
             </tr>
           );

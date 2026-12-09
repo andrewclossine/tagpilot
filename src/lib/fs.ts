@@ -2,6 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { balances, listAccounts } from "./ledger";
+import { rootOf } from "./account-tree";
 import { addDays, round2 } from "./format";
 import { buildFinancialReport, fixedAssetCodes, natural, placeOf, resultOf, yearBefore, type Row } from "./financial-reports";
 import { dict, type Key } from "./i18n-dict";
@@ -75,7 +76,9 @@ export async function fsFigures(companyId: string, from: string, to: string, com
     comparative ? balances(db, companyId, { to: addDays(pFrom, -1) }) : Promise.resolve(null),
   ]);
   const nat = (m: Map<string, { net: number }> | null, a: Account) => (m ? natural(a, m.get(a.id)?.net ?? 0) : null);
-  const lines = new Map(accounts.map((a) => [a.id, lineOf(a, fixed)]));
+  // A sub-account is reported on its top account's line (accumulated depreciation with its property, plant and equipment).
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const lines = new Map(accounts.map((a) => [a.id, lineOf(rootOf(a, byId), fixed)]));
   const group = (line: FsLine, cur: typeof close, prev: typeof close | null): LineFigures => {
     const rows = accounts.filter((a) => lines.get(a.id) === line)
       .map((a) => ({ id: a.id, code: a.code, name: name(a), v: [nat(cur, a) ?? 0, nat(prev, a)] as Pair }))
