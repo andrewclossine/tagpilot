@@ -4,7 +4,7 @@ import { UserError } from "./ledger";
 
 const JournalLines = z.array(z.object({
   accountId: z.string(), debit: z.number().min(0), credit: z.number().min(0),
-  description: z.string().default(""), projectId: z.string().nullable().default(null),
+  description: z.string().default(""), projectId: z.string().nullable().default(null), partnerId: z.string().uuid().nullable().default(null),
 }));
 
 const DocLines = z.array(z.object({

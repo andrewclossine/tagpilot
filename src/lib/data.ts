@@ -17,6 +17,7 @@ export async function bookOptions(companyId: string, accName: (a: { nameEn: stri
     projects,
     partners,
     accountOpts: accounts.map((a) => ({ id: a.id, code: a.code, name: accName(a), type: a.type, subtype: a.subtype, kind: a.kind })),
+    partnerOpts: partners.map((p) => ({ id: p.id, name: p.name, kind: p.kind })),
     projectOpts: projects.map((p) => ({ id: p.id, code: p.code, name: p.name })),
   };
 }
@@ -29,6 +30,9 @@ export function journalLabels(t: T) {
   return {
     account: t("account"), debit: t("debit"), credit: t("credit"), description: t("description"), project: t("project"),
     add_line: t("add_line"), balanced: t("balanced"), not_balanced: t("not_balanced"), none: t("none"), delete: t("delete"), types: typeLabels(t), picker: pickerLabels(t),
+    name: t("partner_name"), needCustomer: t("err_ar_customer"), needVendor: t("err_ap_vendor"), warning: t("warning_title"), ok: t("ok_btn"),
+    chooseCustomer: t("choose_customer"), chooseVendor: t("choose_vendor"),
+    addCustomer: t("add_customer_quick"), addVendor: t("add_vendor_quick"), save: t("save"), cancel: t("cancel"), tin: t("tin"), phone: t("phone"),
   };
 }
 

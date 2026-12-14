@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { requireView } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
@@ -24,10 +24,11 @@ export default async function NewAssetPage({ searchParams }: { searchParams: Sea
   const q = await sp(searchParams);
   const db = await getDb();
   await ensureAssetCategories(db, ctx.company.id);
-  const [cats, projects, accounts] = await Promise.all([
+  const [cats, projects, accounts, suppliers] = await Promise.all([
     db.select().from(schema.assetCategories).where(eq(schema.assetCategories.companyId, ctx.company.id)).orderBy(schema.assetCategories.name),
     db.select().from(schema.projects).where(eq(schema.projects.companyId, ctx.company.id)).orderBy(schema.projects.code),
     db.select().from(schema.accounts).where(eq(schema.accounts.companyId, ctx.company.id)).orderBy(schema.accounts.code),
+    db.select({ id: schema.partners.id, name: schema.partners.name }).from(schema.partners).where(and(eq(schema.partners.companyId, ctx.company.id), inArray(schema.partners.kind, ["supplier", "both"]))).orderBy(schema.partners.name),
   ]);
   const cat = cats.find((c) => c.id === q("class"));
   const purchases = cat ? await assetPurchases(db, ctx.company.id, cat) : [];
@@ -99,6 +100,11 @@ export default async function NewAssetPage({ searchParams }: { searchParams: Sea
             {chosen ? null : (
               <label className="f">{t("asset_paid_from")}
                 <AccountField id="creditAccountId" name="creditAccountId" required accounts={credit} defaultValue={credit[0]?.id} /></label>
+            )}
+            {chosen ? null : (
+              <label className="f">{t("supplier")}
+                <select id="a-partner" name="partnerId" defaultValue=""><option value="">{t("none")}</option>{suppliers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+                <span className="small muted">{t("asset_supplier_help")}</span></label>
             )}
           </div>
           <div className="fields">

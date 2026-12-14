@@ -26,9 +26,10 @@ export default async function EntryPage({ params, searchParams }: { params: Prom
   const [e] = await db.select().from(schema.journalEntries)
     .where(and(eq(schema.journalEntries.id, id), eq(schema.journalEntries.companyId, ctx.company.id)));
   if (!e) notFound();
-  const lines = await db.select({ line: schema.journalLines, account: schema.accounts, project: schema.projects })
+  const lines = await db.select({ line: schema.journalLines, account: schema.accounts, project: schema.projects, name: schema.partners.name })
     .from(schema.journalLines).innerJoin(schema.accounts, eq(schema.accounts.id, schema.journalLines.accountId))
     .leftJoin(schema.projects, eq(schema.projects.id, schema.journalLines.projectId))
+    .leftJoin(schema.partners, eq(schema.partners.id, schema.journalLines.partnerId))
     .where(eq(schema.journalLines.entryId, id)).orderBy(schema.journalLines.lineNo);
   const [att] = e.attachmentId ? await db.select().from(schema.attachments).where(eq(schema.attachments.id, e.attachmentId)) : [];
   const [partner] = e.partnerId ? await db.select().from(schema.partners).where(eq(schema.partners.id, e.partnerId)) : [];
@@ -74,15 +75,15 @@ export default async function EntryPage({ params, searchParams }: { params: Prom
       </div>
       <div><div className="label">{t("memo")}</div><b>{e.memo}</b></div>
       <div className="tbl-wrap"><table>
-        <thead><tr><th>{t("account")}</th><th>{t("description")}</th><th>{t("project")}</th><th className="num">{t("debit")}</th><th className="num">{t("credit")}</th></tr></thead>
+        <thead><tr><th>{t("account")}</th><th>{t("partner_name")}</th><th>{t("description")}</th><th>{t("project")}</th><th className="num">{t("debit")}</th><th className="num">{t("credit")}</th></tr></thead>
         <tbody>
-          {lines.map(({ line, account, project }) => (
+          {lines.map(({ line, account, project, name }) => (
             <tr key={line.id}>
-              <td><code className="k">{account.code}</code> {accName(account)}</td><td>{line.description}</td><td>{project?.code ?? ""}</td>
+              <td><code className="k">{account.code}</code> {accName(account)}</td><td>{name ?? ""}</td><td>{line.description}</td><td>{project?.code ?? ""}</td>
               <td className="num">{line.debit ? money(line.debit, 2) : ""}</td><td className="num">{line.credit ? money(line.credit, 2) : ""}</td>
             </tr>
           ))}
-          <tr className="total"><td colSpan={3}>{t("total")}</td><td className="num">{money(totalD, 2)}</td><td className="num">{money(totalC, 2)}</td></tr>
+          <tr className="total"><td colSpan={4}>{t("total")}</td><td className="num">{money(totalD, 2)}</td><td className="num">{money(totalC, 2)}</td></tr>
         </tbody>
       </table></div>
       <div className="small muted">
@@ -129,13 +130,14 @@ export default async function EntryPage({ params, searchParams }: { params: Prom
       {att || e.ai ? (
         <div className="grid-doc">
           <div className="stack">{preview}{aiBox}</div>
-          <div className="stack">{editable ? <EntryForm ctx={ctx} entry={e} lines={lines.map(toJLine)} /> : view}</div>
+          <div className="stack">{editable ? <EntryForm ctx={ctx} entry={e} lines={lines.map((l) => toJLine(l, e.partnerId))} /> : view}</div>
         </div>
-      ) : editable ? <EntryForm ctx={ctx} entry={e} lines={lines.map(toJLine)} /> : view}
+      ) : editable ? <EntryForm ctx={ctx} entry={e} lines={lines.map((l) => toJLine(l, e.partnerId))} /> : view}
     </div>
   );
 }
 
-function toJLine({ line }: { line: typeof schema.journalLines.$inferSelect }) {
-  return { accountId: line.accountId, debit: line.debit ? String(line.debit) : "", credit: line.credit ? String(line.credit) : "", description: line.description, projectId: line.projectId ?? "" };
+/** A line's own name; the entry's name at the top covers the others. */
+function toJLine({ line }: { line: typeof schema.journalLines.$inferSelect }, entryPartner: string | null) {
+  return { accountId: line.accountId, debit: line.debit ? String(line.debit) : "", credit: line.credit ? String(line.credit) : "", description: line.description, projectId: line.projectId ?? "", partnerId: line.partnerId && line.partnerId !== entryPartner ? line.partnerId : "" };
 }

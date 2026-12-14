@@ -20,7 +20,7 @@ export default async function NewItemPage({ searchParams }: { searchParams: Sear
   const db = await getDb();
   if (ctx.can("inventory", "write")) await ensureInventoryAccounts(db, ctx.company.id);
   const accounts = (await db.select().from(schema.accounts).where(eq(schema.accounts.companyId, ctx.company.id)).orderBy(schema.accounts.code))
-    .map((a) => ({ code: a.code, name: accName(a), type: a.type }));
+    .map((a) => ({ code: a.code, name: accName(a), type: a.type, subtype: a.subtype }));
   return (
     <div className="stack">
       <PageHead title={t("item_new")}><Link className="btn ghost" href="/inventory">{t("back")}</Link></PageHead>
@@ -35,7 +35,7 @@ export default async function NewItemPage({ searchParams }: { searchParams: Sear
           <label className="f">{t("unit_cost")}<input id="o-cost" name="openingCost" className="num" inputMode="decimal" /></label>
           <label className="f">{t("date")}<input id="o-date" name="openingDate" type="date" defaultValue={today()} /></label>
           <label className="f">{t("inv_opening_credit")}
-            <AccountField id="o-credit" name="openingCredit" accounts={accounts.filter((a) => a.type === "equity" || a.type === "liability")} defaultValue="3200" by="code" /></label>
+            <AccountField id="o-credit" name="openingCredit" accounts={accounts.filter((a) => a.type === "equity" || (a.type === "liability" && a.subtype !== "ap"))} defaultValue="3200" by="code" /></label>
         </div>
         <div><button type="submit" className="btn primary">{t("save")}</button></div>
       </form>

@@ -5,7 +5,7 @@ import { and, count, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { requireWrite } from "@/lib/auth";
 import { fail, withParam } from "@/lib/actions";
-import { isIsoDate, parseAmount, round2, str } from "@/lib/format";
+import { isIsoDate, isUuid, parseAmount, round2, str } from "@/lib/format";
 import { accountIdByCode, saveEntry, UserError } from "@/lib/ledger";
 import { assetPurchases, recordMovement, runDepreciation } from "@/lib/assets";
 import { getI18n } from "@/lib/i18n";
@@ -49,7 +49,7 @@ export async function createAsset(fd: FormData) {
         return a.id;
       }
       const entryId = await saveEntry(tx, ctx.company.id, ctx.user.id, {
-        date: acquisitionDate, reference: a.code, memo: `Acquisition - ${a.code} ${a.name}`, projectId: a.projectId,
+        date: acquisitionDate, reference: a.code, memo: `Acquisition - ${a.code} ${a.name}`, projectId: a.projectId, partnerId: isUuid(str(fd, "partnerId")) ? str(fd, "partnerId") : null,
         lines: [
           { accountId: await accountIdByCode(tx, ctx.company.id, cat.assetAccount), debit: cost, credit: 0 },
           { accountId: creditAccountId, debit: 0, credit: cost },

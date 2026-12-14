@@ -30,7 +30,7 @@ export async function saveJournal(fd: FormData) {
       partnerId: str(fd, "partnerId") || null, projectId: str(fd, "projectId") || null,
       source: old?.source ?? "manual", sourceId: old?.sourceId, attachmentId: old?.attachmentId, ai: old?.ai,
       isAdjusting: fd.get("isAdjusting") === "on",
-      lines,
+      lines, checkNames: true,
     }, post));
   } catch (e) { fail(e, back); }
   revalidatePath("/journal");

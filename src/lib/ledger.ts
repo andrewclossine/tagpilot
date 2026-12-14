@@ -24,6 +24,8 @@ export type EntryInput = {
   ai?: AiInfo | null;
   reversesId?: string | null;
   isAdjusting?: boolean;
+  /** Check the customer or supplier of receivable and payable lines even for a draft: someone is saving it by hand. */
+  checkNames?: boolean;
 };
 
 export function cleanLines(lines: LineInput[]): LineInput[] {
@@ -51,6 +53,29 @@ async function assertAccounts(tx: Tx, companyId: string, lines: LineInput[], sou
   if (source !== "fx" && source !== "reversal" && found.some((a) => a.currency)) throw new UserError("err_fx_account");
 }
 
+/**
+ * As in QuickBooks: a line on accounts receivable must name a customer, and a line on accounts payable a supplier.
+ * Documents carry their own. Reversals mirror an entry already in the books, and payroll owes staff, not suppliers.
+ */
+async function assertNames(tx: Tx, companyId: string, lines: { accountId: string; partnerId?: string | null }[], source: EntrySource) {
+  const byHand = source === "manual" || source === "ai";
+  const ids = [...new Set(lines.flatMap((l) => (l.partnerId ? [l.partnerId] : [])))];
+  const found = ids.length ? await tx.select({ id: schema.partners.id, kind: schema.partners.kind }).from(schema.partners)
+    .where(and(eq(schema.partners.companyId, companyId), inArray(schema.partners.id, ids))) : [];
+  if (found.length !== ids.length) throw new UserError("err_not_found");
+  if (source === "reversal" || source === "payroll" || !lines.length) return;
+  const kinds = new Map(found.map((p) => [p.id, p.kind]));
+  const control = new Map((await tx.select({ id: schema.accounts.id, subtype: schema.accounts.subtype }).from(schema.accounts)
+    .where(and(eq(schema.accounts.companyId, companyId), inArray(schema.accounts.id, [...new Set(lines.map((l) => l.accountId))]), inArray(schema.accounts.subtype, ["ar", "ap"])))).map((a) => [a.id, a.subtype]));
+  for (const l of lines) {
+    const side = control.get(l.accountId);
+    if (!side) continue;
+    const kind = l.partnerId ? kinds.get(l.partnerId) : undefined;
+    const wrong = side === "ar" ? "supplier" : "customer";
+    if (!kind || (byHand && kind === wrong)) throw new UserError(side === "ar" ? "err_ar_customer" : "err_ap_vendor");
+  }
+}
+
 /** Nothing can be posted on or before the date the books are closed through. */
 async function assertOpenPeriod(tx: Tx, companyId: string, date: string) {
   const [c] = await tx.select({ settings: schema.companies.settings }).from(schema.companies).where(eq(schema.companies.id, companyId));
@@ -64,6 +89,7 @@ export async function saveEntry(tx: Tx, companyId: string, userId: string, input
   if (post) { const err = checkLines(lines); if (err) throw new UserError(err); }
   if (post) await assertOpenPeriod(tx, companyId, input.date);
   await assertAccounts(tx, companyId, lines, input.source ?? "manual");
+  if (post || input.checkNames) await assertNames(tx, companyId, lines.map((l) => ({ accountId: l.accountId, partnerId: l.partnerId || input.partnerId })), input.source ?? "manual");
 
   let id = input.id;
   const values = {
@@ -115,6 +141,7 @@ export async function postDraft(tx: Tx, companyId: string, userId: string, id: s
   const lines = await tx.select().from(schema.journalLines).where(eq(schema.journalLines.entryId, id));
   const err = checkLines(lines.map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit })));
   if (err) throw new UserError(err);
+  await assertNames(tx, companyId, lines, e.source);
   await markPosted(tx, companyId, userId, id);
   await audit(tx, companyId, userId, "post", "journal_entry", id);
 }
