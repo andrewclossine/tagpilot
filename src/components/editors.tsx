@@ -14,7 +14,7 @@ export function AccountSelect({ accounts, value, onChange, picker, canAdd, id, d
   accounts: AccountOpt[]; value: string; onChange: (v: string) => void; picker: PickerLabels; canAdd?: boolean;
   id: string; disabled?: boolean; only?: readonly string[];
 }) {
-  return <AccountPicker id={id} accounts={only ? accounts.filter((a) => only.includes(a.type)) : accounts} onlyTypes={only} value={value} onChange={onChange} labels={picker} canAdd={!!canAdd} disabled={disabled} style={{ minWidth: 220 }} />;
+  return <AccountPicker id={id} accounts={only ? accounts.filter((a) => only.includes(a.type)) : accounts} onlyTypes={only} value={value} onChange={onChange} labels={picker} canAdd={!!canAdd} disabled={disabled} style={{ minWidth: 270 }} />;
 }
 
 function ProjectSelect({ projects, value, onChange, id, disabled, noneLabel }: {

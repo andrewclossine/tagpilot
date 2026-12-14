@@ -23,7 +23,7 @@ export default async function StatementsPage({ searchParams }: { searchParams: S
   const id = q("customer");
   const s = isUuid(id) && customers.some((c) => c.id === id) && from <= to ? await customerStatement(ctx.company.id, id, from, to) : null;
   const qs = `from=${from}&to=${to}`;
-  const typeLabel = { invoice: t("inv_invoice"), receipt: t("sr_receipt"), payment: t("r_payment"), credit_note: t("cn_note") };
+  const typeLabel = { invoice: t("inv_invoice"), receipt: t("sr_receipt"), payment: t("r_payment"), credit_note: t("cn_note"), journal: t("jr_entry") };
   const buckets = ["aging_current", "aging_30", "aging_60", "aging_90", "aging_over"] as const;
   return (
     <div className="stack">

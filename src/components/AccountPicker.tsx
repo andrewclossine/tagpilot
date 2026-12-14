@@ -5,16 +5,15 @@ import { ACCOUNT_KINDS, KIND_SPEC, kindOf, kindsForTypes, nextCode, nextSubCode,
 
 export type PickAccount = { id: string; code: string; name: string; type: string; subtype?: string | null; kind?: string | null; note?: string };
 export type PickerLabels = {
-  kinds: Record<string, string>; add: string; title: string; kind: string; code: string; codeHelp: string; name: string; subOf: string; subChoose: string;
+  kinds: Record<string, string>; add: string; search: string; noMatch: string; title: string; kind: string; code: string; codeHelp: string; name: string; subOf: string; subChoose: string;
   save: string; cancel: string; choose: string; errors: Record<string, string>;
 };
 
-const NEW = "__new__";
 const EVENT = "tagpilot:account-added";
 
 /**
  * Every account list in the books: each account shows its type (Bank, Accounts receivable, Fixed asset, Cost of
- * sales...), and "+ Add new account" opens a small form that creates one without leaving the page. A new account
+ * sales...). Typing letters or digits finds the account at once, and "+ Add new account" opens a small form that creates one without leaving the page. A new account
  * appears in every list on the page, and is chosen in the one it was added from.
  */
 export function AccountPicker({ accounts, name, id, value, defaultValue, onChange, required, disabled, placeholder, canAdd, onlyTypes, kinds: onlyKinds, by = "id", labels, style, className, form }: {
@@ -26,6 +25,7 @@ export function AccountPicker({ accounts, name, id, value, defaultValue, onChang
   const [own, setOwn] = useState(value ?? defaultValue ?? "");
   const current = value ?? own;
   const [open, setOpen] = useState(false);
+  const [start, setStart] = useState(""); // what was typed in the search becomes the new account's name
   const types = useMemo(() => onlyTypes ?? [...new Set([...accounts.map((a) => a.type), ...(accounts.length ? [] : ["asset", "liability", "equity", "income", "expense"])])], [onlyTypes, accounts]);
   const kinds = onlyKinds ?? kindsForTypes(types);
   const list = useMemo(() => {
@@ -41,28 +41,16 @@ export function AccountPicker({ accounts, name, id, value, defaultValue, onChang
   }, []);
 
   const choose = (v: string) => {
-    if (v === NEW) { setOpen(true); return; }
     setOwn(v);
     onChange?.(v);
   };
-  const groups = ACCOUNT_KINDS.filter((k) => list.some((a) => a.kind === k));
   return (
     <>
-      <select id={id} name={name} value={current} onChange={(e) => choose(e.target.value)} required={required} disabled={disabled} style={style} className={className} form={form}>
-        <option value="">{placeholder ?? "—"}</option>
-        {canAdd && !disabled ? <option value={NEW}>{labels.add}</option> : null}
-        {current && current !== NEW && !list.some((a) => a[by] === current) ? <option value={current}>{current}</option> : null}
-        {groups.map((k) => (
-          <optgroup key={k} label={labels.kinds[k]}>
-            {list.filter((a) => a.kind === k).map((a) => (
-              <option key={a.id} value={a[by]}>{a.code} · {a.name} — {labels.kinds[k]}{a.note ? ` (${a.note})` : ""}</option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
+      <Combo id={id} name={name} list={list} by={by} value={current} onChoose={choose} onAdd={canAdd && !disabled ? (typed) => { setStart(typed); setOpen(true); } : undefined}
+        required={required} disabled={disabled} placeholder={placeholder} labels={labels} style={style} className={className} form={form} />
       {open ? (
         <NewAccountDialog
-          kinds={kinds.length ? kinds : [...ACCOUNT_KINDS]} used={list.map((a) => a.code)} labels={labels}
+          kinds={kinds.length ? kinds : [...ACCOUNT_KINDS]} used={list.map((a) => a.code)} labels={labels} startName={start}
           onClose={() => setOpen(false)}
           onAdded={(a) => {
             const pick: PickAccount = { id: a.id, code: a.code, name: a.name, type: a.type, subtype: a.subtype, kind: a.kind };
@@ -78,14 +66,120 @@ export function AccountPicker({ accounts, name, id, value, defaultValue, onChang
   );
 }
 
-function NewAccountDialog({ kinds, used, labels, onClose, onAdded }: {
-  kinds: readonly AccountKind[]; used: string[]; labels: PickerLabels; onClose: () => void; onAdded: (a: NewAccount) => void;
+const plain = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** The accounts that hold every word typed, in the number or name, or starting a word of the type: numbers and names starting with it come first. */
+function search<T extends { code: string; name: string; kind: AccountKind }>(list: T[], typed: string, kinds: Record<string, string>): T[] {
+  const q = plain(typed).trim(), words = q.split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  const rank = (a: T) => {
+    const name = plain(a.name);
+    if (a.code.toLowerCase() === q) return 0;
+    if (a.code.toLowerCase().startsWith(q) || name.startsWith(q)) return 1;
+    if (name.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(words[0]))) return 2;
+    return words.every((w) => name.includes(w) || a.code.toLowerCase().includes(w)) ? 3 : 4; // 4: found by its type
+  };
+  return list.map((a, i) => ({ a, i, r: rank(a) }))
+    .filter(({ a }) => { const text = plain(`${a.code} ${a.name}`), type = plain(kinds[a.kind] ?? "").split(/\s+/); return words.every((w) => text.includes(w) || type.some((x) => x.startsWith(w))); })
+    .sort((x, y) => x.r - y.r || x.i - y.i).map(({ a }) => a);
+}
+
+/** A list to search in: type a few letters or the number, then Enter, Tab or a click. The value goes with the form as a hidden field. */
+function Combo({ id, name, list, by, value, onChoose, onAdd, required, disabled, placeholder, labels, style, className, form }: {
+  id: string; name?: string; list: (PickAccount & { kind: AccountKind })[]; by: "id" | "code"; value: string; onChoose: (v: string) => void; onAdd?: (typed: string) => void;
+  required?: boolean; disabled?: boolean; placeholder?: string; labels: PickerLabels; style?: React.CSSProperties; className?: string; form?: string;
+}) {
+  const input = useRef<HTMLInputElement>(null), pop = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState<string | null>(null); // null while the chosen account shows
+  const [at, setAt] = useState(0);
+  const chosen = list.find((a) => a[by] === value);
+  const shown = chosen ? `${chosen.code} · ${chosen.name}` : value;
+  const found = useMemo(() => search(list, typed ?? "", labels.kinds), [list, typed, labels.kinds]);
+  const searching = !!typed?.trim();
+  // The rows of the list: "+ Add new account", "nothing chosen" when that is allowed, then the accounts.
+  type Item = { key: string; text: string; add?: boolean; value?: string; kind?: AccountKind; note?: string };
+  const accounts: Item[] = found.map((a) => ({ key: a.id, text: `${a.code} · ${a.name}`, value: a[by], kind: a.kind, note: a.note }));
+  const add: Item[] = onAdd ? [{ key: "+", text: labels.add, add: true }] : [];
+  const items: Item[] = searching ? [...accounts, ...add] : [...add, ...(required ? [] : [{ key: "0", text: placeholder ?? "—", value: "" }]), ...accounts];
+
+  const place = () => {
+    const el = input.current, p = pop.current;
+    if (!el || !p) return;
+    const r = el.getBoundingClientRect(), below = window.innerHeight - r.bottom - 8, above = r.top - 8;
+    const up = below < 220 && above > below, width = Math.min(Math.max(r.width, 380), window.innerWidth - 16);
+    p.style.width = `${width}px`;
+    p.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px`;
+    p.style.maxHeight = `${Math.min(340, up ? above : below)}px`;
+    p.style.top = up ? "auto" : `${r.bottom + 2}px`;
+    p.style.bottom = up ? `${window.innerHeight - r.top + 2}px` : "auto";
+  };
+  // The list is drawn over everything (a scrolling table would cut it), and follows its field.
+  useEffect(() => {
+    const p = pop.current;
+    if (!open || !p) return;
+    p.showPopover(); place();
+    window.addEventListener("scroll", place, true); window.addEventListener("resize", place);
+    return () => { window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); if (p.isConnected) p.hidePopover(); };
+  }, [open]);
+  useEffect(() => { if (open) pop.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [open, at, typed]);
+  // "Required" speaks for the choice, not for the letters in the box.
+  useEffect(() => { input.current?.setCustomValidity(required && !disabled && !value ? labels.choose : ""); }, [required, disabled, value, labels.choose]);
+
+  const show = () => { if (open || disabled) return; setAt(Math.max(0, items.findIndex((x) => !x.add && x.value === value))); setOpen(true); };
+  const close = () => { setOpen(false); setTyped(null); };
+  const take = (x: Item | undefined) => {
+    if (!x) return;
+    const words = typed?.trim() ?? "";
+    close();
+    if (x.add) onAdd?.(words); else onChoose(x.value ?? "");
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) show(); else setAt((i) => Math.max(0, Math.min(items.length - 1, i + (e.key === "ArrowDown" ? 1 : -1))));
+    } else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (open) take(items[at]); else show(); } // never sends the form from here
+    else if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === "Tab" && open) { if (searching && items[at] && !items[at].add) take(items[at]); else close(); }
+  };
+  const onBlur = () => {
+    // Clearing the box clears the choice; an exact number or the only match is taken; anything else goes back.
+    if (typed !== null) {
+      if (!typed.trim()) { if (!required && value) onChoose(""); }
+      else { const hit = found.length === 1 ? found[0] : list.find((a) => a.code === typed.trim()); if (hit) onChoose(hit[by]); }
+    }
+    close();
+  };
+  return (
+    <span className={`acc-combo ${className ?? ""}`} style={style}>
+      {name ? <input type="hidden" name={name} value={value} disabled={disabled} form={form} /> : null}
+      <input ref={input} id={id} form={form} type="text" role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={open ? `${id}-o${at}` : undefined}
+        autoComplete="off" spellCheck={false} disabled={disabled} placeholder={open ? labels.search : placeholder ?? labels.search} title={shown || undefined}
+        value={typed ?? shown} onChange={(e) => { setTyped(e.target.value); setAt(0); setOpen(true); }}
+        onClick={show} onFocus={(e) => e.target.select()} onKeyDown={onKey} onBlur={onBlur} />
+      <div ref={pop} id={`${id}-list`} popover="manual" role="listbox" className="acc-pop" onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.preventDefault()}>
+        {open ? items.map((x, i) => (
+          <div key={x.key} style={{ display: "contents" }}>
+            {!searching && x.kind && items[i - 1]?.kind !== x.kind ? <div className="acc-pop-head" role="presentation">{labels.kinds[x.kind]}</div> : null}
+            <div id={`${id}-o${i}`} role="option" aria-selected={i === at} className={x.add ? "acc-opt add" : "acc-opt"} onMouseMove={() => { if (i !== at) setAt(i); }} onClick={() => take(x)}>
+              <span>{x.text}{x.note ? ` (${x.note})` : ""}</span>{searching && x.kind ? <span className="muted small">{labels.kinds[x.kind]}</span> : null}
+            </div>
+          </div>
+        )) : null}
+        {open && searching && !found.length ? <div className="acc-pop-head">{labels.noMatch}</div> : null}
+      </div>
+    </span>
+  );
+}
+
+function NewAccountDialog({ kinds, used, labels, startName, onClose, onAdded }: {
+  kinds: readonly AccountKind[]; used: string[]; startName: string; labels: PickerLabels; onClose: () => void; onAdded: (a: NewAccount) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const uid = useId();
   const [kind, setKind] = useState<AccountKind>(kinds.includes("expense") ? "expense" : kinds[0]);
   const [code, setCode] = useState(() => nextCode(kinds.includes("expense") ? "expense" : kinds[0], used));
-  const [name, setName] = useState("");
+  const [name, setName] = useState(startName);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // "Subaccount of", as in QuickBooks: tick it, then choose the account it goes under.

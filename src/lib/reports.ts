@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { balances, listAccounts } from "./ledger";
-import { addDays, daysBetween, round2 } from "./format";
+import { addDays, round2 } from "./format";
 import type { Key, T } from "./i18n";
 import { buildFinancialReport, FINANCIAL_KINDS, FINANCIAL_TITLES, isFinancialKind, ledgerLines, natural, type Column, type Report, type Row } from "./financial-reports";
 import { buildCustomerReport, buildVendorReport, CUSTOMER_TITLES, isCustomerKind, isVendorKind, VENDOR_TITLES, type CustomerKind, type VendorKind } from "./vendor-reports";
@@ -27,6 +27,8 @@ export async function buildReport(kind: ReportKind, o: Options): Promise<Report>
   if (isFinancialKind(kind)) return buildFinancialReport(kind, o.companyId, o.from, o.to, o.t, o.accName);
   if (isVendorKind(kind)) return buildVendorReport(kind, o);
   if (isCustomerKind(kind)) return buildCustomerReport(kind, o);
+  // The ageing summary of customers is the suppliers' one, seen from the other side.
+  if (kind === "ar") return buildVendorReport("ap", { ...o, apAccount: o.arAccount }, "ar");
   const { companyId, from, to, t, accName } = o;
   const db = await getDb();
   const accounts = await listAccounts(db, companyId);
@@ -284,29 +286,6 @@ export async function buildReport(kind: ReportKind, o: Options): Promise<Report>
           { style: "line", cells: [`${t("vat_in")} · ${o.vatIn ?? ""}`, inV], links: vin ? { 0: gl(vin) } : undefined },
           { style: "total", cells: [net >= 0 ? t("vat_net") : t("vat_credit"), Math.abs(net)] },
         ],
-      };
-    }
-
-    case "ar": {
-      // Ageing of unpaid invoices as at the end date.
-      const rows = await db.select({ d: schema.invoices, partner: schema.partners.name }).from(schema.invoices).innerJoin(schema.partners, eq(schema.partners.id, schema.invoices.partnerId))
-        .where(and(eq(schema.invoices.companyId, companyId), inArray(schema.invoices.status, ["open", "partial"]), lte(schema.invoices.date, to)));
-      const bucketOf = (due: string) => { const d = daysBetween(due, to); return d <= 0 ? 0 : d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 4; };
-      const byPartner = new Map<string, number[]>();
-      for (const { d, partner } of rows) {
-        const arr = byPartner.get(partner) ?? [0, 0, 0, 0, 0];
-        arr[bucketOf(d.dueDate)] = round2(arr[bucketOf(d.dueDate)] + d.total - d.amountPaid);
-        byPartner.set(partner, arr);
-      }
-      const totals = [0, 0, 0, 0, 0];
-      const lines = [...byPartner].sort((a, b) => a[0].localeCompare(b[0])).map(([name, arr]): Row => {
-        arr.forEach((v, i) => { totals[i] = round2(totals[i] + v); });
-        return { style: "line", cells: [name, ...arr.map((v) => v || null), round2(arr.reduce((x, v) => x + v, 0))] };
-      });
-      return {
-        period: `${t("as_at")} ${to}`,
-        columns: [text(t("customer")), ...(["aging_current", "aging_30", "aging_60", "aging_90", "aging_over"] as const).map((b) => money(t(b))), money(t("total"))],
-        rows: lines.length ? [...lines, { style: "total", cells: [t("total"), ...totals, round2(totals.reduce((x, v) => x + v, 0))] }] : [],
       };
     }
   }

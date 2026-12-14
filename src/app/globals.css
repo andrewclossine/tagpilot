@@ -501,6 +501,16 @@ tr.rowclick { cursor: pointer; }
 tr.rowclick:hover td { background: var(--accent-soft); }
 a.rowfill { display: block; color: inherit; text-decoration: none; }
 
+/* An account list to search in: the field, and the list drawn over the page. */
+.acc-combo { display: block; width: 100%; min-width: 0; }
+.acc-combo > input[role="combobox"] { padding-right: 26px; text-overflow: ellipsis; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: right 13px center, right 8px center; background-size: 5px 5px; background-repeat: no-repeat; }
+table.lines .acc-combo { min-width: 190px; }
+.acc-pop { position: fixed; inset: auto; margin: 0; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--fg); box-shadow: 0 12px 32px rgba(0,0,0,.18); font-size: 14px; text-align: left; }
+.acc-pop-head { padding: 8px 8px 3px; font: 600 11px var(--f-body); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.acc-opt { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; padding: 7px 8px; border-radius: 4px; cursor: pointer; }
+.acc-opt[aria-selected="true"] { background: var(--accent-soft); }
+.acc-opt.add { color: var(--accent); font-weight: 600; }
+
 /* The "+ Add new account" form, opened over the page from any account list. */
 .acc-dialog { border: 1px solid var(--line); border-radius: var(--r); padding: 20px; width: min(420px, calc(100vw - 32px)); background: var(--surface); color: var(--fg); box-shadow: 0 16px 48px rgba(0,0,0,.25); }
 .acc-dialog::backdrop { background: rgba(10, 18, 32, .45); }

@@ -13,6 +13,7 @@ import { PartnerPicker } from "./PartnerPicker";
 import { Empty, ErrorNote, PageHead, Pill, Tabs } from "./ui";
 import { createCreditNote, deleteDocDraft, payDocAction, reopenDocAction, saveDoc, undoPaymentAction, voidCreditNoteAction, voidDocAction } from "@/app/(app)/doc-actions";
 import { creditableLines } from "@/lib/credit-notes";
+import { partnerJournal } from "@/lib/partner-journal";
 import { MakeRecurring } from "./MakeRecurring";
 import { sendInvoiceEmail } from "@/app/(app)/send-actions";
 import { AccountField } from "@/components/AccountField";
@@ -344,7 +345,8 @@ async function creditWarning(companyId: string, partnerId: string, extra: number
   if (!p || !(p.creditLimit > 0)) return null;
   const open = await db.select({ total: schema.invoices.total, paid: schema.invoices.amountPaid, id: schema.invoices.id }).from(schema.invoices)
     .where(and(eq(schema.invoices.companyId, companyId), eq(schema.invoices.partnerId, partnerId), inArray(schema.invoices.status, ["open", "partial"])));
-  const owed = round2(open.filter((x) => x.id !== docId || !extra).reduce((s, x) => s + x.total - x.paid, 0) + extra);
+  const owed = round2(open.filter((x) => x.id !== docId || !extra).reduce((s, x) => s + x.total - x.paid, 0)
+    + (await partnerJournal(companyId, "ar", today(), partnerId)).reduce((s, j) => s + j.amount, 0) + extra);
   if (owed <= p.creditLimit) return null;
   return <div className="note warn small">{t("pt_over_limit").replace("{name}", p.name).replace("{owed}", money(owed)).replace("{limit}", money(p.creditLimit))}</div>;
 }
