@@ -85,7 +85,7 @@ export async function saveAccount(fd: FormData) {
   const spec = KIND_SPEC[kind];
   const type = spec.type;
   const db0 = await getDb();
-  const [old] = id ? await db0.select({ subtype: schema.accounts.subtype, type: schema.accounts.type }).from(schema.accounts).where(and(eq(schema.accounts.id, id), eq(schema.accounts.companyId, ctx.company.id))) : [];
+  const [old] = id ? await db0.select({ subtype: schema.accounts.subtype, type: schema.accounts.type, currency: schema.accounts.currency }).from(schema.accounts).where(and(eq(schema.accounts.id, id), eq(schema.accounts.companyId, ctx.company.id))) : [];
   const keep = old?.subtype && old.type === type && (kind === "bank" ? ["bank", "cash", "momo"].includes(old.subtype) : !spec.subtype && ["vat_in", "vat_out", "wht"].includes(old.subtype));
   const sub = (keep ? old!.subtype : spec.subtype) ?? null;
   // One name, in the language the person works in. The other language keeps its own name, or takes this one when it has none.
@@ -95,13 +95,23 @@ export async function saveAccount(fd: FormData) {
   const nameEn = lang === "fr" ? (prev?.nameEn || name) : name;
   const nameFr = lang === "fr" ? name : (prev?.nameFr && prev.nameFr !== prev.nameEn ? prev.nameFr : name);
   const parentId = str(fd, "parentId") || null;
-  const values = { code: str(fd, "code"), nameEn, nameFr, type, subtype: sub as AccountSubtype, kind, isActive: str(fd, "isActive") !== "0", parentId };
+  // Only a bank account can be kept in another currency. The field is not sent while it is locked: the account keeps its own.
+  const asked = str(fd, "currency");
+  const currency = kind !== "bank" ? null : !asked ? old?.currency ?? null : asked === ctx.company.currency ? null : asked;
+  const values = { currency, code: str(fd, "code"), nameEn, nameFr, type, subtype: sub as AccountSubtype, kind, isActive: str(fd, "isActive") !== "0", parentId };
   // After an error the account form opens again with what was typed.
-  const back = `/accounts?${new URLSearchParams({ ...(id ? { edit: id } : { new: "1" }), kind, code: values.code, name, active: values.isActive ? "1" : "0", ...(parentId ? { parent: parentId } : {}) })}`;
+  const back = `/accounts?${new URLSearchParams({ ...(id ? { edit: id } : { new: "1" }), kind, code: values.code, name, active: values.isActive ? "1" : "0", ...(asked ? { currency: asked } : {}), ...(parentId ? { parent: parentId } : {}) })}`;
   try {
     if (!values.code || !values.nameEn) throw new UserError("err_required");
     if (!/^[A-Za-z0-9._-]{1,20}$/.test(values.code)) throw new UserError("err_acc_code");
     const db = await getDb();
+    if (currency !== (old?.currency ?? null)) {
+      if (currency && !CURRENCIES.includes(currency)) throw new UserError("err_acc_currency");
+      // Its entries are already in the currency it has.
+      const [line] = id ? await db.select({ id: schema.journalLines.id }).from(schema.journalLines).innerJoin(schema.accounts, eq(schema.accounts.id, schema.journalLines.accountId))
+        .where(and(eq(schema.journalLines.accountId, id), eq(schema.accounts.companyId, ctx.company.id))).limit(1) : [];
+      if (line) throw new UserError("err_acc_currency_used");
+    }
     // A sub-account sits under an account of the same main type, never under itself or one of its own sub-accounts.
     const all = await db.select({ id: schema.accounts.id, parentId: schema.accounts.parentId, code: schema.accounts.code, type: schema.accounts.type })
       .from(schema.accounts).where(eq(schema.accounts.companyId, ctx.company.id));

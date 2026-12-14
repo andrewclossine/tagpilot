@@ -507,9 +507,11 @@ a.rowfill { display: block; color: inherit; text-decoration: none; }
 table.lines .acc-combo { min-width: 190px; }
 .acc-pop { position: fixed; inset: auto; margin: 0; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--fg); box-shadow: 0 12px 32px rgba(0,0,0,.18); font-size: 14px; text-align: left; }
 .acc-pop-head { padding: 8px 8px 3px; font: 600 11px var(--f-body); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
-.acc-opt { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; padding: 7px 8px; border-radius: 4px; cursor: pointer; }
+.acc-opt { scroll-margin-top: 36px; display: grid; grid-template-columns: minmax(0, 1fr) 150px 72px; gap: 10px; align-items: baseline; padding: 7px 8px; border-radius: 4px; cursor: pointer; }
 .acc-opt[aria-selected="true"] { background: var(--accent-soft); }
-.acc-opt.add { color: var(--accent); font-weight: 600; }
+.acc-cols { position: sticky; top: -4px; z-index: 1; margin: -4px -4px 2px; padding: 9px 12px 6px; background: var(--surface); border-bottom: 1px solid var(--line); cursor: default; font: 600 11px var(--f-body); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+@media (max-width: 520px) { .acc-opt { grid-template-columns: minmax(0, 1fr) 84px 58px; gap: 8px; font-size: 13px; } .acc-cols { font-size: 10px; letter-spacing: .03em; } }
+.acc-opt.add { grid-template-columns: 1fr; color: var(--accent); font-weight: 600; }
 
 /* The "+ Add new account" form, opened over the page from any account list. */
 .acc-dialog { border: 1px solid var(--line); border-radius: var(--r); padding: 20px; width: min(420px, calc(100vw - 32px)); background: var(--surface); color: var(--fg); box-shadow: 0 16px 48px rgba(0,0,0,.25); }

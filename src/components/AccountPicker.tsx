@@ -2,10 +2,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { accountParents, quickAddAccount, type NewAccount, type ParentChoice } from "@/app/(app)/accounts/actions";
 import { ACCOUNT_KINDS, KIND_SPEC, kindOf, kindsForTypes, nextCode, nextSubCode, type AccountKind } from "@/lib/account-kinds";
+import { treeOrder } from "@/lib/account-tree";
 
-export type PickAccount = { id: string; code: string; name: string; type: string; subtype?: string | null; kind?: string | null; note?: string };
+export type PickAccount = { id: string; code: string; name: string; type: string; subtype?: string | null; kind?: string | null; /** The number of the account it sits under. */ parent?: string | null; currency?: string; note?: string };
 export type PickerLabels = {
-  kinds: Record<string, string>; add: string; search: string; noMatch: string; title: string; kind: string; code: string; codeHelp: string; name: string; subOf: string; subChoose: string;
+  kinds: Record<string, string>; add: string; search: string; noMatch: string; account: string; type: string; currency: string; curBankOnly: string; curForeign: string; curAdded: string; close: string; title: string; kind: string; code: string; codeHelp: string; name: string; subOf: string; subChoose: string;
   save: string; cancel: string; choose: string; errors: Record<string, string>;
 };
 
@@ -16,8 +17,8 @@ const EVENT = "tagpilot:account-added";
  * sales...). Typing letters or digits finds the account at once, and "+ Add new account" opens a small form that creates one without leaving the page. A new account
  * appears in every list on the page, and is chosen in the one it was added from.
  */
-export function AccountPicker({ accounts, name, id, value, defaultValue, onChange, required, disabled, placeholder, canAdd, onlyTypes, kinds: onlyKinds, by = "id", labels, style, className, form }: {
-  accounts: PickAccount[]; name?: string; id: string; value?: string; defaultValue?: string; onChange?: (v: string) => void;
+export function AccountPicker({ accounts, name, id, value, defaultValue, onChange, required, disabled, placeholder, canAdd, onlyTypes, kinds: onlyKinds, by = "id", labels, style, className, form, foreign }: {
+  accounts: PickAccount[]; /** This list can use accounts in other currencies (the foreign currency page): a new one is chosen here. Elsewhere it is only created. */ foreign?: boolean; name?: string; id: string; value?: string; defaultValue?: string; onChange?: (v: string) => void;
   required?: boolean; disabled?: boolean; placeholder?: string; canAdd: boolean; onlyTypes?: readonly string[]; /** The account types this list may create, when it holds only some (a bank list: Bank). */ kinds?: readonly AccountKind[]; /** What the field sends: the account id, or its code where the setting keeps codes. */ by?: "id" | "code"; labels: PickerLabels;
   style?: React.CSSProperties; className?: string; form?: string;
 }) {
@@ -30,15 +31,17 @@ export function AccountPicker({ accounts, name, id, value, defaultValue, onChang
   const kinds = onlyKinds ?? kindsForTypes(types);
   const list = useMemo(() => {
     const all = [...accounts, ...added.filter((a) => !accounts.some((b) => b.id === a.id) && kinds.includes(kindOf(a)))];
-    return all.map((a) => ({ ...a, kind: kindOf(a) })).sort((x, y) => ACCOUNT_KINDS.indexOf(x.kind) - ACCOUNT_KINDS.indexOf(y.kind) || x.code.localeCompare(y.code, undefined, { numeric: true }));
+    const typed = all.map((a) => ({ ...a, kind: kindOf(a) }));
+    // Type by type, each account followed by its subaccounts, as in the chart of accounts.
+    return ACCOUNT_KINDS.flatMap((k) => treeOrder(typed.filter((a) => a.kind === k).map((a) => ({ id: a.code, parentId: a.parent, code: a.code, a }))).map(({ a, depth }) => ({ ...a.a, depth })));
   }, [accounts, added, kinds]);
 
   // An account added from another list on this page shows here too.
   useEffect(() => {
-    const on = (e: Event) => { const a = (e as CustomEvent<PickAccount>).detail; setAdded((xs) => (xs.some((x) => x.id === a.id) ? xs : [...xs, a])); };
+    const on = (e: Event) => { const a = (e as CustomEvent<NewAccount>).detail; if (a.foreign && !foreign) return; setAdded((xs) => (xs.some((x) => x.id === a.id) ? xs : [...xs, a])); };
     window.addEventListener(EVENT, on);
     return () => window.removeEventListener(EVENT, on);
-  }, []);
+  }, [foreign]);
 
   const choose = (v: string) => {
     setOwn(v);
@@ -50,12 +53,11 @@ export function AccountPicker({ accounts, name, id, value, defaultValue, onChang
         required={required} disabled={disabled} placeholder={placeholder} labels={labels} style={style} className={className} form={form} />
       {open ? (
         <NewAccountDialog
-          kinds={kinds.length ? kinds : [...ACCOUNT_KINDS]} used={list.map((a) => a.code)} labels={labels} startName={start}
+          kinds={kinds.length ? kinds : [...ACCOUNT_KINDS]} used={list.map((a) => a.code)} labels={labels} startName={start} foreign={foreign}
           onClose={() => setOpen(false)}
           onAdded={(a) => {
-            const pick: PickAccount = { id: a.id, code: a.code, name: a.name, type: a.type, subtype: a.subtype, kind: a.kind };
-            setAdded((xs) => [...xs, pick]);
-            window.dispatchEvent(new CustomEvent(EVENT, { detail: pick }));
+            window.dispatchEvent(new CustomEvent(EVENT, { detail: a })); // this list hears it too
+            if (a.foreign && !foreign) return; // the dialog says where to use it
             setOpen(false);
             setOwn(a[by]);
             onChange?.(a[by]);
@@ -86,7 +88,7 @@ function search<T extends { code: string; name: string; kind: AccountKind }>(lis
 
 /** A list to search in: type a few letters or the number, then Enter, Tab or a click. The value goes with the form as a hidden field. */
 function Combo({ id, name, list, by, value, onChoose, onAdd, required, disabled, placeholder, labels, style, className, form }: {
-  id: string; name?: string; list: (PickAccount & { kind: AccountKind })[]; by: "id" | "code"; value: string; onChoose: (v: string) => void; onAdd?: (typed: string) => void;
+  id: string; name?: string; list: (PickAccount & { kind: AccountKind; depth: number })[]; by: "id" | "code"; value: string; onChoose: (v: string) => void; onAdd?: (typed: string) => void;
   required?: boolean; disabled?: boolean; placeholder?: string; labels: PickerLabels; style?: React.CSSProperties; className?: string; form?: string;
 }) {
   const input = useRef<HTMLInputElement>(null), pop = useRef<HTMLDivElement>(null);
@@ -98,8 +100,8 @@ function Combo({ id, name, list, by, value, onChoose, onAdd, required, disabled,
   const found = useMemo(() => search(list, typed ?? "", labels.kinds), [list, typed, labels.kinds]);
   const searching = !!typed?.trim();
   // The rows of the list: "+ Add new account", "nothing chosen" when that is allowed, then the accounts.
-  type Item = { key: string; text: string; add?: boolean; value?: string; kind?: AccountKind; note?: string };
-  const accounts: Item[] = found.map((a) => ({ key: a.id, text: `${a.code} · ${a.name}`, value: a[by], kind: a.kind, note: a.note }));
+  type Item = { key: string; text: string; add?: boolean; value?: string; kind?: AccountKind; note?: string; currency?: string; depth?: number };
+  const accounts: Item[] = found.map((a) => ({ key: a.id, text: `${a.code} · ${a.name}`, value: a[by], kind: a.kind, note: a.note, currency: a.currency, depth: searching ? 0 : a.depth }));
   const add: Item[] = onAdd ? [{ key: "+", text: labels.add, add: true }] : [];
   const items: Item[] = searching ? [...accounts, ...add] : [...add, ...(required ? [] : [{ key: "0", text: placeholder ?? "—", value: "" }]), ...accounts];
 
@@ -107,7 +109,7 @@ function Combo({ id, name, list, by, value, onChoose, onAdd, required, disabled,
     const el = input.current, p = pop.current;
     if (!el || !p) return;
     const r = el.getBoundingClientRect(), below = window.innerHeight - r.bottom - 8, above = r.top - 8;
-    const up = below < 220 && above > below, width = Math.min(Math.max(r.width, 380), window.innerWidth - 16);
+    const up = below < 220 && above > below, width = Math.min(Math.max(r.width, 580), window.innerWidth - 16);
     p.style.width = `${width}px`;
     p.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px`;
     p.style.maxHeight = `${Math.min(340, up ? above : below)}px`;
@@ -158,13 +160,12 @@ function Combo({ id, name, list, by, value, onChoose, onAdd, required, disabled,
         value={typed ?? shown} onChange={(e) => { setTyped(e.target.value); setAt(0); setOpen(true); }}
         onClick={show} onFocus={(e) => e.target.select()} onKeyDown={onKey} onBlur={onBlur} />
       <div ref={pop} id={`${id}-list`} popover="manual" role="listbox" className="acc-pop" onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.preventDefault()}>
+        {open ? <div className="acc-opt acc-cols" role="presentation"><span>{labels.account}</span><span>{labels.type}</span><span>{labels.currency}</span></div> : null}
         {open ? items.map((x, i) => (
-          <div key={x.key} style={{ display: "contents" }}>
-            {!searching && x.kind && items[i - 1]?.kind !== x.kind ? <div className="acc-pop-head" role="presentation">{labels.kinds[x.kind]}</div> : null}
-            <div id={`${id}-o${i}`} role="option" aria-selected={i === at} className={x.add ? "acc-opt add" : "acc-opt"} onMouseMove={() => { if (i !== at) setAt(i); }} onClick={() => take(x)}>
-              <span>{x.text}{x.note ? ` (${x.note})` : ""}</span>{searching && x.kind ? <span className="muted small">{labels.kinds[x.kind]}</span> : null}
+            <div key={x.key} id={`${id}-o${i}`} role="option" aria-selected={i === at} className={x.add ? "acc-opt add" : "acc-opt"} onMouseMove={() => { if (i !== at) setAt(i); }} onClick={() => take(x)}>
+              <span style={x.depth ? { paddingLeft: x.depth * 18 } : undefined}>{x.text}{x.note ? ` (${x.note})` : ""}</span>
+              {x.kind ? <><span className="muted">{labels.kinds[x.kind]}</span><span className="muted">{x.currency}</span></> : null}
             </div>
-          </div>
         )) : null}
         {open && searching && !found.length ? <div className="acc-pop-head">{labels.noMatch}</div> : null}
       </div>
@@ -172,8 +173,8 @@ function Combo({ id, name, list, by, value, onChoose, onAdd, required, disabled,
   );
 }
 
-function NewAccountDialog({ kinds, used, labels, startName, onClose, onAdded }: {
-  kinds: readonly AccountKind[]; used: string[]; startName: string; labels: PickerLabels; onClose: () => void; onAdded: (a: NewAccount) => void;
+function NewAccountDialog({ kinds, used, labels, startName, foreign, onClose, onAdded }: {
+  foreign?: boolean; kinds: readonly AccountKind[]; used: string[]; startName: string; labels: PickerLabels; onClose: () => void; onAdded: (a: NewAccount) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const uid = useId();
@@ -185,15 +186,18 @@ function NewAccountDialog({ kinds, used, labels, startName, onClose, onAdded }: 
   // "Subaccount of", as in QuickBooks: tick it, then choose the account it goes under.
   const [isSub, setIsSub] = useState(false);
   const [parentId, setParentId] = useState("");
-  const [chart, setChart] = useState<{ parents: ParentChoice[]; used: string[] } | null>(null);
+  const [chart, setChart] = useState<{ parents: ParentChoice[]; used: string[]; currencies: string[] } | null>(null);
+  const [currency, setCurrency] = useState(""); // empty is the organisation's own
+  const [made, setMade] = useState("");
   const typed = useRef(false); // a code the person typed is never replaced by a suggestion
   useEffect(() => {
     ref.current?.showModal();
     let on = true;
-    accountParents().then((c) => { if (on) setChart(c); }).catch(() => { if (on) setChart({ parents: [], used: [] }); });
+    accountParents().then((c) => { if (on) setChart(c); }).catch(() => { if (on) setChart({ parents: [], used: [], currencies: [] }); });
     return () => { on = false; };
   }, []);
   const taken = [...used, ...(chart?.used ?? [])];
+  const home = chart?.currencies[0] ?? "", inOther = kind === "bank" && !!currency && currency !== home;
   const parents = (chart?.parents ?? []).filter((p) => p.type === KIND_SPEC[kind].type);
   const suggest = (k: AccountKind, parent: string) => {
     if (typed.current) return;
@@ -204,10 +208,19 @@ function NewAccountDialog({ kinds, used, labels, startName, onClose, onAdded }: 
     if (!name.trim()) { setError(labels.errors.err_acc_name); return; }
     if (isSub && !parentId) { setError(labels.errors.err_acc_parent_pick); return; }
     setBusy(true); setError("");
-    const r = await quickAddAccount({ kind, code, name, parentId: isSub ? parentId : null }).catch(() => ({ ok: false as const, error: "err_generic" }));
+    const r = await quickAddAccount({ kind, code, name, parentId: isSub ? parentId : null, currency: inOther ? currency : "" }).catch(() => ({ ok: false as const, error: "err_generic" }));
     setBusy(false);
-    if (r.ok) onAdded(r.account); else setError(labels.errors[r.error] ?? labels.errors.err_generic);
+    if (r.ok) { if (r.account.foreign && !foreign) setMade(`${r.account.code} · ${r.account.name} (${r.account.currency})`); onAdded(r.account); } else setError(labels.errors[r.error] ?? labels.errors.err_generic);
   };
+  if (made) return (
+    <dialog ref={ref} className="acc-dialog" onClose={onClose} onCancel={onClose} aria-labelledby={`${uid}-t`}>
+      <div className="stack">
+        <h2 id={`${uid}-t`}>{made}</h2>
+        <div className="note ok small" role="status">{labels.curAdded}</div>
+        <div className="row"><button type="button" className="btn primary" autoFocus onClick={() => { ref.current?.close(); onClose(); }}>{labels.close}</button></div>
+      </div>
+    </dialog>
+  );
   // A dialog, not a form: it sits inside the page's own form, which must not be submitted by it.
   return (
     <dialog ref={ref} className="acc-dialog" onClose={onClose} onCancel={onClose} aria-labelledby={`${uid}-t`}>
@@ -230,6 +243,11 @@ function NewAccountDialog({ kinds, used, labels, startName, onClose, onAdded }: 
         </div>
         <label className="f">{labels.code}<input id={`${uid}-c`} value={code} onChange={(e) => { typed.current = e.target.value !== ""; setCode(e.target.value); }} maxLength={20} />
           <span className="small muted">{labels.codeHelp.replace("{from}", String(KIND_SPEC[kind].from)).replace("{to}", String(KIND_SPEC[kind].to))}</span></label>
+        <label className="f">{labels.currency}
+          <select id={`${uid}-u`} value={inOther ? currency : home} disabled={!chart || kind !== "bank"} onChange={(e) => setCurrency(e.target.value)}>
+            {(chart?.currencies ?? []).map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          {chart && (kind !== "bank" || inOther) ? <span className="small muted">{kind !== "bank" ? labels.curBankOnly.replace("{home}", home) : labels.curForeign}</span> : null}</label>
         {error ? <div className="note bad small" role="alert">{error}</div> : null}
         <div className="row" style={{ gap: 8 }}>
           <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>{labels.save}</button>

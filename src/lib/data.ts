@@ -2,21 +2,23 @@ import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { T } from "./i18n";
+import { accountMeta } from "./account-meta";
 import { pickerLabels } from "./picker-labels";
 
 /** Options every editor needs: accounts, projects and partners of the current company. */
 export async function bookOptions(companyId: string, accName: (a: { nameEn: string; nameFr: string }) => string) {
   const db = await getDb();
-  const [accounts, projects, partners] = await Promise.all([
+  const [accounts, projects, partners, meta] = await Promise.all([
     db.select().from(schema.accounts).where(and(eq(schema.accounts.companyId, companyId), eq(schema.accounts.isActive, true))).orderBy(schema.accounts.code),
     db.select().from(schema.projects).where(eq(schema.projects.companyId, companyId)).orderBy(schema.projects.code),
     db.select().from(schema.partners).where(eq(schema.partners.companyId, companyId)).orderBy(schema.partners.name),
+    accountMeta(companyId),
   ]);
   return {
     accounts,
     projects,
     partners,
-    accountOpts: accounts.map((a) => ({ id: a.id, code: a.code, name: accName(a), type: a.type, subtype: a.subtype, kind: a.kind })),
+    accountOpts: accounts.map((a) => ({ id: a.id, code: a.code, name: accName(a), type: a.type, subtype: a.subtype, kind: a.kind, parent: meta.get(a.code)?.parent, currency: meta.get(a.code)?.currency })),
     partnerOpts: partners.map((p) => ({ id: p.id, name: p.name, kind: p.kind })),
     projectOpts: projects.map((p) => ({ id: p.id, code: p.code, name: p.name })),
   };

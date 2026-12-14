@@ -12,6 +12,8 @@ import { ErrorNote, PageHead } from "@/components/ui";
 import { addSuggestedAccounts, deleteAccount, saveAccount } from "../settings/actions";
 import { companyChart } from "@/lib/setup";
 import { treeOrder, withDescendants } from "@/lib/account-tree";
+import { CURRENCIES } from "@/lib/template";
+import { CurrencyPicker } from "./CurrencyPicker";
 import { SubAccountPicker } from "./SubAccountPicker";
 
 export const metadata = { title: "Chart of accounts" };
@@ -47,6 +49,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
   // Accounts it may sit under: same main type (the form narrows to it), never itself or one of its own sub-accounts.
   const blocked = editing ? withDescendants(editing.id, accounts) : new Set<string>();
   const parents = treeOrder(accounts.filter((a) => !blocked.has(a.id))).map(({ a, depth }) => ({ id: a.id, type: a.type, code: a.code, label: `${"  ".repeat(depth)}${a.code} ${accName(a)}` }));
+  const home = ctx.company.currency;
+  const [used] = editing ? await db.select({ id: schema.journalLines.id }).from(schema.journalLines).where(eq(schema.journalLines.accountId, editing.id)).limit(1) : [];
   if (canEdit && (editing || under || q("new"))) return (
     <div className="stack">
       <PageHead title={editing ? `${t("edit")}: ${editing.code} ${accName(editing)}` : t("add_account")}>
@@ -61,6 +65,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
           </select></label>
           <label className="f">{t("acc_number")}<input id="a-code" name="code" defaultValue={q("code") || editing?.code} maxLength={20} required /></label>
           <label className="f">{t("name")}<input id="a-name" name="name" defaultValue={q("name") || (editing ? accName(editing) : "")} maxLength={120} required /></label>
+          <CurrencyPicker home={home} currencies={CURRENCIES} value={q("currency") || editing?.currency || home} kind={startKind} locked={!!used}
+            words={{ label: t("currency"), bankOnly: t("acc_cur_bank_only").replace("{home}", home), locked: t("acc_cur_locked"), foreign: t("acc_cur_foreign") }} />
           <label className="f">{t("status")}<select id="a-act" name="isActive" defaultValue={(q("active") || (editing?.isActive === false ? "0" : "1"))}><option value="1">{t("active")}</option><option value="0">{t("inactive")}</option></select></label>
         </div>
         <SubAccountPicker label={t("acc_parent")} choose={t("acc_parent_choose")} parents={parents} used={editing ? null : accounts.map((a) => a.code)} value={startParent} kinds={Object.fromEntries(ACCOUNT_KINDS.map((k) => [k, KIND_SPEC[k].type]))} />
@@ -86,18 +92,19 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
       ) : null}
       <div className="panel tbl-wrap">
         <table>
-          <thead><tr><th>{t("acc_number")}</th><th>{t("name")}</th><th>{t("acc_pick_kind")}</th><th className="num">{t("balance")} ({ctx.company.currency})</th><th /></tr></thead>
+          <thead><tr><th>{t("acc_number")}</th><th>{t("name")}</th><th>{t("acc_pick_kind")}</th><th>{t("currency")}</th><th className="num">{t("balance")} ({ctx.company.currency})</th><th /></tr></thead>
           <tbody>
             {TYPES.map((ty) => {
               const list = treeOrder(accounts.filter((a) => a.type === ty));
               const total = list.reduce((s, { a }) => s + own(a.id) * sign(ty), 0);
               return [
-                <tr key={ty} className="sub"><td colSpan={3}>{t(`t_${ty}`)}</td><td className="num">{money(total)}</td><td /></tr>,
+                <tr key={ty} className="sub"><td colSpan={4}>{t(`t_${ty}`)}</td><td className="num">{money(total)}</td><td /></tr>,
                 ...list.map(({ a, depth }) => (
                   <tr key={a.id} style={{ opacity: a.isActive ? 1 : 0.5 }}>
                     <td><code className="k">{a.code}</code></td>
                     <td style={depth ? { paddingLeft: 12 + depth * 22 } : undefined}>{depth ? <span className="muted" aria-hidden="true">↳ </span> : null}<Link className="rowlink" href={`/reports/gl?account=${a.id}&from=${today().slice(0, 4)}-01-01&to=${today()}`}>{accName(a)}</Link></td>
                     <td className="small">{t(`acck_${kindOf(a)}` as Key)}{depth ? <span className="muted"> · {t("acc_sub")}</span> : null}</td>
+                    <td className="small">{a.currency || home}</td>
                     <td className="num">{hasSubs.has(a.id) ? <b title={t("acc_with_subs")}>{money(withSubs(a.id) * sign(ty))}</b> : money(own(a.id) * sign(ty))}</td>
                     <td style={{ whiteSpace: "nowrap" }}>{canEdit ? <>
                       <Link className="btn ghost sm" href={`/accounts?parent=${a.id}`}>{t("acc_add_sub")}</Link>

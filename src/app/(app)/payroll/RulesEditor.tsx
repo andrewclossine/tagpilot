@@ -1,13 +1,13 @@
 "use client";
 import { useState } from "react";
 import type { PayrollComponent } from "@/db/schema";
-import { AccountPicker, type PickerLabels } from "@/components/AccountPicker";
+import { AccountPicker, type PickAccount, type PickerLabels } from "@/components/AccountPicker";
 
 type Labels = Record<"code" | "name" | "kind" | "employee" | "employer" | "method" | "percent" | "brackets" | "rate" | "base" | "gross" | "remaining" | "liability" | "expense" | "add" | "delete", string>;
 
 /** Edits the ordered list of payroll taxes and contributions; posts it as JSON. */
 export function RulesEditor({ initial, accounts, labels, disabled, picker, canAdd }: {
-  initial: PayrollComponent[]; accounts: { code: string; name: string; type: string }[]; labels: Labels; disabled?: boolean; picker: PickerLabels; canAdd: boolean;
+  initial: PayrollComponent[]; accounts: PickAccount[]; labels: Labels; disabled?: boolean; picker: PickerLabels; canAdd: boolean;
 }) {
   const blank: PayrollComponent = { code: "", name: "", kind: "employee", method: "percent", rate: 0, brackets: "", base: "gross", liabilityAccount: "", expenseAccount: "" };
   const [rows, setRows] = useState<PayrollComponent[]>(initial);

@@ -92,9 +92,9 @@ export default async function ForeignPage({ searchParams }: { searchParams: Sear
             <h2>{t("bk_fx_exchange")}</h2>
             <div className="small muted">{t("bk_fx_exchange_help")}</div>
             <div className="fields">
-              <label className="f">{t("bk_from_bank")}<AccountField id="x-from" name="fromId" required accounts={money_} note={(a) => money_.find((x) => x.id === a.id)?.currency ?? home} defaultValue={money_[0]?.id} kinds={["bank"]} /></label>
+              <label className="f">{t("bk_from_bank")}<AccountField foreign id="x-from" name="fromId" required accounts={money_} note={(a) => money_.find((x) => x.id === a.id)?.currency ?? home} defaultValue={money_[0]?.id} kinds={["bank"]} /></label>
               <label className="f">{t("bk_fx_sent")}<input id="x-sent" name="sent" className="num" inputMode="decimal" required /></label>
-              <label className="f">{t("bk_to_bank")}<AccountField id="x-to" name="toId" required accounts={money_} note={(a) => money_.find((x) => x.id === a.id)?.currency ?? home} defaultValue={money_[0]?.id} kinds={["bank"]} /></label>
+              <label className="f">{t("bk_to_bank")}<AccountField foreign id="x-to" name="toId" required accounts={money_} note={(a) => money_.find((x) => x.id === a.id)?.currency ?? home} defaultValue={money_[0]?.id} kinds={["bank"]} /></label>
               <label className="f">{t("bk_fx_received")}<input id="x-received" name="received" className="num" inputMode="decimal" required /></label>
               <label className="f">{t("date")}<input id="x-date" name="date" type="date" required defaultValue={today()} /></label>
               <label className="f">{t("bk_fx_rate_both")} ({home})<input id="x-rate" name="rate" className="num" inputMode="decimal" /></label>
