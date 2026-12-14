@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { quickAddAccount, type NewAccount } from "@/app/(app)/accounts/actions";
-import { ACCOUNT_KINDS, KIND_SPEC, kindOf, kindsForTypes, nextCode, type AccountKind } from "@/lib/account-kinds";
+import { accountParents, quickAddAccount, type NewAccount, type ParentChoice } from "@/app/(app)/accounts/actions";
+import { ACCOUNT_KINDS, KIND_SPEC, kindOf, kindsForTypes, nextCode, nextSubCode, type AccountKind } from "@/lib/account-kinds";
 
 export type PickAccount = { id: string; code: string; name: string; type: string; subtype?: string | null; kind?: string | null; note?: string };
 export type PickerLabels = {
-  kinds: Record<string, string>; add: string; title: string; kind: string; code: string; codeHelp: string; name: string;
+  kinds: Record<string, string>; add: string; title: string; kind: string; code: string; codeHelp: string; name: string; subOf: string; subChoose: string;
   save: string; cancel: string; choose: string; errors: Record<string, string>;
 };
 
@@ -88,11 +88,29 @@ function NewAccountDialog({ kinds, used, labels, onClose, onAdded }: {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { ref.current?.showModal(); }, []);
+  // "Subaccount of", as in QuickBooks: tick it, then choose the account it goes under.
+  const [isSub, setIsSub] = useState(false);
+  const [parentId, setParentId] = useState("");
+  const [chart, setChart] = useState<{ parents: ParentChoice[]; used: string[] } | null>(null);
+  const typed = useRef(false); // a code the person typed is never replaced by a suggestion
+  useEffect(() => {
+    ref.current?.showModal();
+    let on = true;
+    accountParents().then((c) => { if (on) setChart(c); }).catch(() => { if (on) setChart({ parents: [], used: [] }); });
+    return () => { on = false; };
+  }, []);
+  const taken = [...used, ...(chart?.used ?? [])];
+  const parents = (chart?.parents ?? []).filter((p) => p.type === KIND_SPEC[kind].type);
+  const suggest = (k: AccountKind, parent: string) => {
+    if (typed.current) return;
+    const p = chart?.parents.find((x) => x.id === parent);
+    setCode((p && nextSubCode(p.code, taken)) || nextCode(k, taken));
+  };
   const save = async () => {
     if (!name.trim()) { setError(labels.errors.err_acc_name); return; }
+    if (isSub && !parentId) { setError(labels.errors.err_acc_parent_pick); return; }
     setBusy(true); setError("");
-    const r = await quickAddAccount({ kind, code, name }).catch(() => ({ ok: false as const, error: "err_generic" }));
+    const r = await quickAddAccount({ kind, code, name, parentId: isSub ? parentId : null }).catch(() => ({ ok: false as const, error: "err_generic" }));
     setBusy(false);
     if (r.ok) onAdded(r.account); else setError(labels.errors[r.error] ?? labels.errors.err_generic);
   };
@@ -102,12 +120,21 @@ function NewAccountDialog({ kinds, used, labels, onClose, onAdded }: {
       <div className="stack" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }}>
         <h2 id={`${uid}-t`}>{labels.title}</h2>
         <label className="f">{labels.kind}
-          <select id={`${uid}-k`} value={kind} onChange={(e) => { const k = e.target.value as AccountKind; setKind(k); setCode(nextCode(k, used)); }}>
+          <select id={`${uid}-k`} value={kind} onChange={(e) => { const k = e.target.value as AccountKind; const keep = KIND_SPEC[k].type === KIND_SPEC[kind].type ? parentId : ""; setKind(k); setParentId(keep); suggest(k, isSub ? keep : ""); }}>
             {kinds.map((k) => <option key={k} value={k}>{labels.kinds[k]}</option>)}
           </select>
         </label>
         <label className="f">{labels.name}<input id={`${uid}-n`} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus /></label>
-        <label className="f">{labels.code}<input id={`${uid}-c`} value={code} onChange={(e) => setCode(e.target.value)} maxLength={20} />
+        <div className="stack" style={{ gap: 6 }}>
+          <label className="row small" style={{ gap: 8 }}><input id={`${uid}-s`} type="checkbox" checked={isSub} onChange={(e) => { setIsSub(e.target.checked); suggest(kind, e.target.checked ? parentId : ""); }} style={{ width: "auto" }} /> {labels.subOf}</label>
+          {isSub ? (
+            <select id={`${uid}-p`} aria-label={labels.subOf} value={parentId} disabled={!chart} onChange={(e) => { setParentId(e.target.value); suggest(kind, e.target.value); }}>
+              <option value="">{labels.subChoose}</option>
+              {parents.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          ) : null}
+        </div>
+        <label className="f">{labels.code}<input id={`${uid}-c`} value={code} onChange={(e) => { typed.current = e.target.value !== ""; setCode(e.target.value); }} maxLength={20} />
           <span className="small muted">{labels.codeHelp.replace("{from}", String(KIND_SPEC[kind].from)).replace("{to}", String(KIND_SPEC[kind].to))}</span></label>
         {error ? <div className="note bad small" role="alert">{error}</div> : null}
         <div className="row" style={{ gap: 8 }}>

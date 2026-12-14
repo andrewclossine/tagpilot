@@ -52,7 +52,7 @@ export default async function ForeignPage({ searchParams }: { searchParams: Sear
           <form action={addForeignAccount} className="stack">
             <h3>{t("bk_fx_new_account")}</h3>
             <div className="fields">
-              <label className="f">{t("code")}<input id="n-code" name="code" required placeholder="1120" /></label>
+              <label className="f">{t("acc_number")}<input id="n-code" name="code" required placeholder="1120" /></label>
               <label className="f">{t("name_en")}<input id="n-name" name="name" required /></label>
               <label className="f">{t("currency")}
                 <select id="n-currency" name="currency" required defaultValue="">

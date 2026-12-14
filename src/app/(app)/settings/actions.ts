@@ -96,12 +96,16 @@ export async function saveAccount(fd: FormData) {
   const nameFr = lang === "fr" ? name : (prev?.nameFr && prev.nameFr !== prev.nameEn ? prev.nameFr : name);
   const parentId = str(fd, "parentId") || null;
   const values = { code: str(fd, "code"), nameEn, nameFr, type, subtype: sub as AccountSubtype, kind, isActive: str(fd, "isActive") !== "0", parentId };
+  // After an error the account form opens again with what was typed.
+  const back = `/accounts?${new URLSearchParams({ ...(id ? { edit: id } : { new: "1" }), kind, code: values.code, name, active: values.isActive ? "1" : "0", ...(parentId ? { parent: parentId } : {}) })}`;
   try {
-    if (!values.code || !values.nameEn || !/^[A-Za-z0-9._-]+$/.test(values.code)) throw new UserError("err_required");
+    if (!values.code || !values.nameEn) throw new UserError("err_required");
+    if (!/^[A-Za-z0-9._-]{1,20}$/.test(values.code)) throw new UserError("err_acc_code");
     const db = await getDb();
     // A sub-account sits under an account of the same main type, never under itself or one of its own sub-accounts.
     const all = await db.select({ id: schema.accounts.id, parentId: schema.accounts.parentId, code: schema.accounts.code, type: schema.accounts.type })
       .from(schema.accounts).where(eq(schema.accounts.companyId, ctx.company.id));
+    if (all.some((a) => a.code === values.code && a.id !== id)) throw new UserError("err_acc_code_used");
     if (parentId) {
       const parent = all.find((a) => a.id === parentId);
       if (!parent) throw new UserError("err_not_found");
@@ -113,7 +117,7 @@ export async function saveAccount(fd: FormData) {
     if (id) await db.update(schema.accounts).set(values).where(and(eq(schema.accounts.id, id), eq(schema.accounts.companyId, ctx.company.id)));
     else await db.insert(schema.accounts).values({ ...values, companyId: ctx.company.id });
     await audit(db, ctx.company.id, ctx.user.id, id ? "update" : "create", "account", values.code);
-  } catch (e) { fail(e, "/accounts"); }
+  } catch (e) { fail(e, back); }
   revalidatePath("/accounts");
   redirect("/accounts?saved=1");
 }

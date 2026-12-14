@@ -61,6 +61,15 @@ export function kindOf(a: { type: string; subtype?: string | null; code: string;
 /** The kinds a picker may create, when it only holds some types (a bank list offers Bank only). */
 export const kindsForTypes = (types: readonly string[]) => ACCOUNT_KINDS.filter((k) => types.includes(KIND_SPEC[k].type));
 
+/** The first free code after a parent account's, for its new sub-account: 1620 gives 1621. Empty when its code is not a number. */
+export function nextSubCode(parent: string, used: string[]): string {
+  if (!/^\d{1,9}$/.test(parent)) return "";
+  const taken = new Set(used);
+  let n = Number(parent) + 1;
+  while (taken.has(String(n))) n++;
+  return String(n);
+}
+
 /** The next free code of a kind: ten after the highest used in its range, or its first code. */
 export function nextCode(kind: AccountKind, used: string[]): string {
   const { from, to } = KIND_SPEC[kind];
