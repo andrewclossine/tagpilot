@@ -53,7 +53,7 @@ type Ctx = {
  * Checks every row, then saves them all in one database transaction: either every row is saved or none is, so a
  * mistake in row 37 never leaves rows 1 to 36 half entered. Errors come back per row for the grid to show.
  */
-export async function saveBatch(ctx: Ctx, kind: BatchKind, rawRows: BatchRow[], opts: { post: boolean; bankId: string; createPartners: boolean }): Promise<BatchResult> {
+export async function saveBatch(ctx: Ctx, kind: BatchKind, rawRows: BatchRow[], opts: { post: boolean; bankId: string }): Promise<BatchResult> {
   const rows = rawRows.map((r, i) => ({ r, i })).filter(({ r }) => [r.date, r.partner, r.account, r.description, r.amount, r.reference].some((v) => String(v ?? "").trim()));
   if (!rows.length) return { saved: 0, errors: [{ row: -1, message: "err_batch_empty" }] };
   if (rows.length > 500) return { saved: 0, errors: [{ row: -1, message: "err_batch_too_many" }] };
@@ -69,13 +69,12 @@ export async function saveBatch(ctx: Ctx, kind: BatchKind, rawRows: BatchRow[], 
     return accounts.find((a) => a.code === code) ?? accounts.find((a) => a.nameEn.toLowerCase() === s.toLowerCase() || a.nameFr.toLowerCase() === s.toLowerCase()) ?? null;
   };
   const projectOf = (v: string) => { const s = v.trim().toUpperCase(); return s ? projects.find((p) => p.code.toUpperCase() === s || p.name.toUpperCase() === s) ?? null : null; };
-  const wantKind = kind === "invoice" ? "customer" : "supplier";
+  const wantKind = kind === "invoice" ? "customer" : "supplier"; // a name not in the books is added first, from the grid
   const partnerOf = (v: string) => { const s = v.trim().toLowerCase(); return s ? partners.find((p) => p.name.trim().toLowerCase() === s && (kind === "bank" || p.kind === wantKind || p.kind === "both")) ?? null : null; };
   const okTypes = kind === "invoice" ? ["income", "liability"] : kind === "bill" ? ["expense", "asset"] : ["expense", "asset", "income", "liability", "equity"];
 
   // 1. Check every row without writing anything.
   const errors: BatchResult["errors"] = [];
-  const toCreate = new Set<string>();
   type Ready = { i: number; date: string; dueDate: string | null; out: boolean; partnerName: string; reference: string; account: typeof accounts[number]; description: string; amount: number; vat: boolean; projectId: string | null };
   const ready: Ready[] = [];
   for (const { r, i } of rows) {
@@ -89,10 +88,7 @@ export async function saveBatch(ctx: Ctx, kind: BatchKind, rawRows: BatchRow[], 
     if (!account || !okTypes.includes(account.type) || ["ar", "ap"].includes(account.subtype ?? "") || account.currency || (kind !== "bank" && ["bank", "cash", "momo"].includes(account.subtype ?? ""))) { errors.push({ row: i, message: "err_batch_account" }); continue; }
     const partnerName = String(r.partner ?? "").trim();
     if (kind !== "bank" && !partnerName) { errors.push({ row: i, message: kind === "invoice" ? "err_batch_customer" : "err_batch_supplier" }); continue; }
-    if (kind !== "bank" && !partnerOf(partnerName)) {
-      if (!opts.createPartners) { errors.push({ row: i, message: kind === "invoice" ? "err_batch_no_customer" : "err_batch_no_supplier" }); continue; }
-      toCreate.add(partnerName);
-    }
+    if (kind !== "bank" && !partnerOf(partnerName)) { errors.push({ row: i, message: kind === "invoice" ? "err_batch_no_customer" : "err_batch_no_supplier" }); continue; }
     const project = projectOf(String(r.project ?? ""));
     if (String(r.project ?? "").trim() && !project) { errors.push({ row: i, message: "err_batch_project" }); continue; }
     const dir = String(r.direction ?? "").trim().toLowerCase();
@@ -107,15 +103,9 @@ export async function saveBatch(ctx: Ctx, kind: BatchKind, rawRows: BatchRow[], 
   const failed: BatchResult["errors"] = [];
   try {
     await db.transaction(async (tx: Tx) => {
-      const byName = new Map(partners.map((p) => [p.name.trim().toLowerCase(), p]));
-      for (const name of toCreate) {
-        const [p] = await tx.insert(schema.partners).values({ companyId: ctx.companyId, name, kind: wantKind as "customer" | "supplier" }).returning();
-        byName.set(name.toLowerCase(), p);
-        await audit(tx, ctx.companyId, ctx.userId, "create", "partner", name, { from: "batch" });
-      }
       for (const x of ready) {
         try {
-          const p = x.partnerName ? byName.get(x.partnerName.toLowerCase()) ?? null : null;
+          const p = partnerOf(x.partnerName);
           const vatApplies = x.vat && ctx.vatRate > 0 && (!p || p.taxCode === "standard");
           if (kind === "bank") {
             const common = { date: x.date, reference: x.reference, memo: x.description || x.partnerName, partnerId: p?.id ?? null, payee: x.partnerName };

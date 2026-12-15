@@ -1,6 +1,7 @@
 "use client";
 import { useActionState, useMemo, useState } from "react";
 import { saveBatchAction, type BatchState } from "./actions";
+import { nameKey, NewNames, type Known, type Missing, type NewNamesLabels } from "./NewNames";
 
 type Kind = "invoice" | "bill" | "bank";
 type Row = { date: string; dueDate: string; direction: string; partner: string; reference: string; account: string; description: string; amount: string; vat: boolean; project: string };
@@ -19,10 +20,10 @@ function columnsOf(kind: Kind, vat: boolean): Col[] {
 
 const num = (s: string) => { const v = Number(String(s).replace(/[^\d.-]/g, "")); return Number.isFinite(v) ? v : 0; };
 
-export function BatchGrid({ kind, lang, vat, currency, accounts, partners, projects, banks, labels }: {
-  kind: Kind; lang: string; vat: boolean; currency: string; accounts: string[]; partners: string[]; projects: string[];
+export function BatchGrid({ kind, lang, vat, currency, accounts, partners, canAddNames, projects, banks, labels }: {
+  kind: Kind; lang: string; vat: boolean; currency: string; accounts: string[]; /** Every customer and supplier in the books. */ partners: Known[]; canAddNames: boolean; projects: string[];
   banks: { id: string; label: string }[];
-  labels: { [k: string]: string | Record<string, string>; errors: Record<string, string> } & Record<"date" | "dueDate" | "direction" | "out" | "in" | "partner" | "reference" | "account" | "description" | "amount" | "vatCol" | "project" | "total" | "rows" | "addRows" | "clear" | "save" | "saving" | "post" | "draft" | "createPartners" | "bank" | "pasteHint" | "saved" | "fix" | "remove" | "postNow", string>;
+  labels: { [k: string]: string | Record<string, string>; errors: Record<string, string>; newNames: NewNamesLabels } & Record<"date" | "dueDate" | "direction" | "out" | "in" | "partner" | "reference" | "account" | "description" | "amount" | "vatCol" | "project" | "total" | "rows" | "addRows" | "clear" | "save" | "saving" | "post" | "draft" | "bank" | "pasteHint" | "saved" | "fix" | "remove" | "postNow", string>;
 }) {
   const cols = columnsOf(kind, vat);
   const [rows, setRows] = useState<Row[]>(() => Array.from({ length: 10 }, (_, i) => ({ ...blank(), date: i === 0 ? today() : "" })));
@@ -33,7 +34,26 @@ export function BatchGrid({ kind, lang, vat, currency, accounts, partners, proje
     setClearedFor(state);
     setRows(Array.from({ length: 10 }, (_, i) => ({ ...blank(), date: i === 0 ? today() : "" })));
   }
-  const errorOf = new Map(state.errors.filter((e) => e.row >= 0).map((e) => [e.row, e.message]));
+  // Names in the grid that are not in the books: shown above it to add at once. The one being typed waits until it is left.
+  const [added, setAdded] = useState<Known[]>([]);
+  const [typing, setTyping] = useState<number | null>(null);
+  const want = kind === "invoice" ? "customer" : "supplier";
+  const { known, knownKeys, others } = useMemo(() => {
+    const all = [...partners, ...added];
+    const fits = all.filter((p) => kind === "bank" || p.kind === "both" || p.kind === want);
+    const keys = new Set(fits.map((p) => nameKey(p.name)));
+    const names = [...new Map(fits.map((p) => [nameKey(p.name), p.name])).values()].sort((a, b) => a.localeCompare(b));
+    return { known: names, knownKeys: keys, others: new Map(all.filter((p) => !keys.has(nameKey(p.name)) && p.kind !== "both").map((p) => [nameKey(p.name), p.kind as "customer" | "supplier"])) };
+  }, [partners, added, kind, want]);
+  const isMissing = (name: string) => !!name.trim() && !knownKeys.has(nameKey(name));
+  const missing = [...rows.reduce((m, r, i) => {
+    if (!isMissing(r.partner) || i === typing) return m;
+    const key = nameKey(r.partner), x = m.get(key);
+    if (x) x.rows.push(i); else m.set(key, { key, name: r.partner.trim(), rows: [i], kind: kind === "bank" ? (r.direction === "in" ? "customer" : "supplier") : want });
+    return m;
+  }, new Map<string, Missing>()).values()];
+  const rename = (changes: Map<string, string>) => setRows((rs) => rs.map((r) => { const to = changes.get(nameKey(r.partner)); return to && r.partner ? { ...r, partner: to } : r; }));
+  const errorOf = new Map(state.errors.filter((e) => e.row >= 0 && !(/^err_batch_no_(customer|supplier)$/.test(e.message) && !isMissing(rows[e.row]?.partner ?? ""))).map((e) => [e.row, e.message]));
   const general = state.errors.filter((e) => e.row < 0);
   const total = useMemo(() => rows.reduce((s, r) => s + num(r.amount), 0), [rows]);
   const filled = rows.filter((r) => r.partner || r.account || r.amount || r.description).length;
@@ -47,6 +67,7 @@ export function BatchGrid({ kind, lang, vat, currency, accounts, partners, proje
     e.preventDefault();
     const lines = text.replace(/\r/g, "").split("\n").filter((l, k, all) => l.trim() || k < all.length - 1);
     const start = cols.indexOf(c);
+    setTyping(null);
     setRows((rs) => {
       const out = [...rs];
       lines.forEach((line, k) => {
@@ -75,7 +96,13 @@ export function BatchGrid({ kind, lang, vat, currency, accounts, partners, proje
   const width: Partial<Record<Col, number>> = { date: 128, dueDate: 128, direction: 112, partner: 190, reference: 120, account: 210, description: 220, amount: 130, vat: 52, project: 110 };
 
   return (
-    <form action={action} className="stack">
+    <form action={action} className="stack" onSubmit={(e) => {
+      // An invoice needs a customer in the books and a bill a supplier: the names to add come first.
+      setTyping(null);
+      if (kind === "bank" || !rows.some((r) => isMissing(r.partner))) return;
+      e.preventDefault();
+      requestAnimationFrame(() => { const box = document.getElementById("new-names"); box?.scrollIntoView({ block: "center" }); (document.getElementById("names-add-all") ?? box?.querySelector("select"))?.focus(); });
+    }}>
       <input type="hidden" name="kind" value={kind} />
       <input type="hidden" name="rows" value={JSON.stringify(rows)} />
       <div className="panel row" style={{ gap: 16, flexWrap: "wrap", alignItems: "flex-end" }}>
@@ -85,15 +112,20 @@ export function BatchGrid({ kind, lang, vat, currency, accounts, partners, proje
         ) : (
           <>
             <label className="f" style={{ minWidth: 200 }}>{labels.post}
-              <select id="b-post" name="post" defaultValue="1"><option value="1">{labels.postNow}</option><option value="0">{labels.draft}</option></select></label>
-            <label className="row small" style={{ gap: 8 }}><input id="b-create" type="checkbox" name="createPartners" value="1" style={{ width: "auto" }} /> {labels.createPartners}</label>
+              <select id="b-post" name="post" defaultValue="1"><option value="1">{labels.postNow}</option><option value="0">{labels.draft}</option></select></label>
           </>
         )}
         <span className="small muted" style={{ flex: 1, minWidth: 220 }}>{labels.pasteHint}</span>
       </div>
 
       {state.saved ? <div className="note ok">{labels.saved.replace("{n}", String(state.saved))}</div> : null}
-      {state.errors.length ? <div className="note bad">{labels.fix.replace("{n}", String(errorOf.size || general.length))}{general.map((g) => <div key={g.message}>{labels.errors[g.message] ?? g.message}</div>)}</div> : null}
+      {general.length || errorOf.size ? <div className="note bad">{labels.fix.replace("{n}", String(errorOf.size || general.length))}{general.map((g) => <div key={g.message}>{labels.errors[g.message] ?? g.message}</div>)}</div> : null}
+
+      {missing.length ? (
+        <NewNames missing={missing} known={known} others={others} canAdd={canAddNames} labels={labels.newNames}
+          onAdded={(done) => { setAdded((xs) => [...xs, ...done.map((d) => ({ name: d.name, kind: d.kind }))]); rename(new Map(done.map((d) => [d.key, d.name]))); }}
+          onReplace={(key, name) => rename(new Map([[key, name]]))} />
+      ) : null}
 
       <div className="panel tbl-wrap batch-grid">
         <table>
@@ -113,8 +145,8 @@ export function BatchGrid({ kind, lang, vat, currency, accounts, partners, proje
                           <option value="out">{labels.out}</option><option value="in">{labels.in}</option>
                         </select>
                       ) : (
-                        <input value={r[c] as string} onChange={(e) => set(i, c, e.target.value)} onPaste={paste(i, c)} aria-label={`${head[c]} ${i + 1}`}
-                          className={c === "amount" ? "num" : undefined} inputMode={c === "amount" ? "decimal" : undefined}
+                        <input value={r[c] as string} onChange={(e) => { if (c === "partner") setTyping(i); set(i, c, e.target.value); }} onBlur={c === "partner" ? () => setTyping(null) : undefined} onPaste={paste(i, c)} aria-label={`${head[c]} ${i + 1}`}
+                          className={c === "amount" ? "num" : c === "partner" && i !== typing && isMissing(r.partner) ? "batch-new" : undefined} inputMode={c === "amount" ? "decimal" : undefined}
                           placeholder={c === "date" || c === "dueDate" ? "YYYY-MM-DD" : undefined}
                           list={c === "account" ? "batch-accounts" : c === "partner" ? "batch-partners" : c === "project" ? "batch-projects" : undefined} />
                       )}
@@ -130,7 +162,7 @@ export function BatchGrid({ kind, lang, vat, currency, accounts, partners, proje
         </table>
       </div>
       <datalist id="batch-accounts">{accounts.map((a) => <option key={a} value={a} />)}</datalist>
-      <datalist id="batch-partners">{partners.map((p) => <option key={p} value={p} />)}</datalist>
+      <datalist id="batch-partners">{known.map((p) => <option key={p} value={p} />)}</datalist>
       <datalist id="batch-projects">{projects.map((p) => <option key={p} value={p} />)}</datalist>
       <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
         <button type="submit" className="btn primary" disabled={pending || !filled}>{pending ? labels.saving : labels.save.replace("{n}", String(filled))}</button>

@@ -443,6 +443,13 @@ tr.lf-output td { font-weight: 600; }
 .batch-grid table { min-width: 1300px; table-layout: fixed; }
 .batch-grid td { padding: 3px 4px; }
 .batch-grid td input:not([type="checkbox"]), .batch-grid td select { padding: 6px 8px; border-radius: 6px; min-width: 0; width: 100%; }
+.batch-grid td input.batch-new { border-color: var(--warn, #b45309); background: var(--warn-soft, #fef3c7); }
+.new-names { border-color: var(--warn, #b45309); }
+.names-list { max-height: 360px; overflow: auto; }
+.names-list table { min-width: 860px; }
+.names-list td { vertical-align: middle; }
+.names-list td input, .names-list td select { width: 100%; min-width: 0; padding: 6px 8px; }
+.names-list td .btn { white-space: nowrap; }
 .batch-grid tr.batch-bad td { background: var(--bad-soft); }
 .batch-grid tr.batch-err td { color: var(--bad); padding-top: 0; padding-bottom: 8px; background: var(--bad-soft); }
 

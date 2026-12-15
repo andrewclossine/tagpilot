@@ -27,7 +27,7 @@ export async function saveBatchAction(_prev: BatchState, fd: FormData): Promise<
   } catch { return { kind, saved: 0, errors: [{ row: -1, message: "err_batch_empty" }] }; }
   const result = await saveBatch(
     { companyId: ctx.company.id, userId: ctx.user.id, vatRate: ctx.company.vatRegistered ? ctx.company.vatRate : 0, settings: ctx.company.settings },
-    kind, rows, { post: str(fd, "post") !== "0", bankId: str(fd, "bankId"), createPartners: str(fd, "createPartners") === "1" },
+    kind, rows, { post: str(fd, "post") !== "0", bankId: str(fd, "bankId") },
   );
   if (result.saved) {
     revalidatePath(kind === "invoice" ? "/sales/invoices" : kind === "bill" ? "/purchases/bills" : "/banking");

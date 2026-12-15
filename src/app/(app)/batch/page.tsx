@@ -28,7 +28,7 @@ export default async function BatchPage({ searchParams }: { searchParams: Search
   const accounts = lists.accounts
     .filter((a) => !a.currency && !["ar", "ap"].includes(a.subtype ?? "") && (kind === "invoice" ? ["income", "liability"].includes(a.type) : kind === "bill" ? ["expense", "asset"].includes(a.type) && !["bank", "cash", "momo"].includes(a.subtype ?? "") : true))
     .map((a) => `${a.code} · ${accName(a)} — ${t(`acck_${kindOf(a)}` as Key)}`); // the code leads: batch entry reads only that
-  const partners = lists.partners.filter((p) => kind === "bank" || p.kind === "both" || p.kind === (kind === "invoice" ? "customer" : "supplier")).map((p) => p.name);
+  const partners = lists.partners.map((p) => ({ name: p.name, kind: p.kind }));
   return (
     <div className="stack">
       <PageHead title={t("batch_title")}>
@@ -39,7 +39,7 @@ export default async function BatchPage({ searchParams }: { searchParams: Search
         <>
           <Tabs current={kind} items={kinds.map((k) => ({ key: k, href: `/batch?type=${k}`, label: t(`batch_type_${k}`) }))} />
           <BatchGrid key={kind} kind={kind} lang={lang} vat={ctx.company.vatRegistered} currency={ctx.company.currency}
-            accounts={accounts} partners={partners} projects={lists.projects.map((p) => p.code)}
+            accounts={accounts} partners={partners} canAddNames={ctx.can("partners", "write")} projects={lists.projects.map((p) => p.code)}
             banks={lists.money.map((a) => ({ id: a.id, label: `${a.code} · ${accName(a)}` }))}
             labels={{
               date: t("date"), dueDate: t("due_date"), direction: t("batch_direction"), out: t("batch_out"), in: t("batch_in"),
@@ -47,7 +47,13 @@ export default async function BatchPage({ searchParams }: { searchParams: Search
               reference: t(kind === "bill" ? "batch_supplier_ref" : "reference"), account: t("account"), description: t("description"),
               amount: t("amount"), vatCol: t("batch_vat"), project: t("project"), total: t("total"), rows: t("batch_rows"),
               addRows: t("batch_add_rows"), clear: t("batch_clear"), save: t("batch_save"), saving: t("batch_saving"),
-              post: t("batch_post"), postNow: t("batch_post_now"), draft: t("batch_draft"), createPartners: t(kind === "invoice" ? "batch_create_customers" : "batch_create_suppliers"),
+              post: t("batch_post"), postNow: t("batch_post_now"), draft: t("batch_draft"),
+              newNames: {
+                title: t(kind === "invoice" ? "batch_new_customers" : kind === "bill" ? "batch_new_suppliers" : "batch_new_names"), help: t(kind === "bank" ? "batch_new_help_bank" : "batch_new_help"),
+                addAll: t("batch_new_add_all"), quickAdd: t("batch_new_quick"), adding: t("batch_new_adding"), name: t("name"), rowsCol: t("batch_rows"), tin: t("tin"), phone: t("phone"), optional: t("batch_new_optional"),
+                useOther: t("batch_new_use_other"), choose: t("choose"), looksLike: t("batch_new_looks"), useIt: t("batch_new_use_it"), otherCustomer: t("batch_new_is_customer"), otherSupplier: t("batch_new_is_supplier"),
+                noRight: t("batch_new_no_right"), failed: t("err_generic"),
+              },
               bank: t("batch_bank"), pasteHint: t("batch_paste_hint"), saved: t("batch_saved"), fix: t("batch_fix"), remove: t("delete"),
               errors: Object.fromEntries(["err_batch_empty", "err_batch_too_many", "err_batch_date", "err_batch_due", "err_batch_amount", "err_batch_account",
                 "err_batch_customer", "err_batch_supplier", "err_batch_no_customer", "err_batch_no_supplier", "err_batch_project", "err_batch_bank", "err_no_access",

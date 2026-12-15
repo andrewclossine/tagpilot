@@ -35,3 +35,10 @@ export async function quickAddPartner(kind: "customer" | "supplier", input: { na
   revalidatePath(kind === "customer" ? "/sales/customers" : "/purchases/suppliers");
   return { ok: true, id: row.id, name };
 }
+
+/** Adds several at once, from the batch grid: the answers come back in the same order. */
+export async function quickAddPartners(list: { kind: "customer" | "supplier"; name: string; tin: string; phone: string }[]): Promise<QuickPartner[]> {
+  const out: QuickPartner[] = [];
+  for (const p of Array.isArray(list) ? list.slice(0, 500) : []) out.push(await quickAddPartner(p?.kind, { name: p?.name, tin: p?.tin, phone: p?.phone, email: "" }));
+  return out;
+}
