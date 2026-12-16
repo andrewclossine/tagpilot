@@ -14,7 +14,7 @@ export type BatchKind = "invoice" | "bill" | "bank";
 /** One row of the grid, as typed or pasted from Excel. */
 export type BatchRow = {
   date: string; dueDate: string; direction: string; partner: string; reference: string;
-  account: string; description: string; amount: string; vat: boolean; project: string;
+  account: string; description: string; amount: string; vat: boolean; project: string; /** Bills: withholding tax in percent. */ wht: string;
 };
 
 export type BatchResult = { saved: number; errors: { row: number; message: string }[] };
@@ -75,7 +75,7 @@ export async function saveBatch(ctx: Ctx, kind: BatchKind, rawRows: BatchRow[], 
 
   // 1. Check every row without writing anything.
   const errors: BatchResult["errors"] = [];
-  type Ready = { i: number; date: string; dueDate: string | null; out: boolean; partnerName: string; reference: string; account: typeof accounts[number]; description: string; amount: number; vat: boolean; projectId: string | null };
+  type Ready = { i: number; date: string; dueDate: string | null; out: boolean; partnerName: string; reference: string; account: typeof accounts[number]; description: string; amount: number; vat: boolean; projectId: string | null; wht: number };
   const ready: Ready[] = [];
   for (const { r, i } of rows) {
     const date = parseDate(r.date);
@@ -91,9 +91,11 @@ export async function saveBatch(ctx: Ctx, kind: BatchKind, rawRows: BatchRow[], 
     if (kind !== "bank" && !partnerOf(partnerName)) { errors.push({ row: i, message: kind === "invoice" ? "err_batch_no_customer" : "err_batch_no_supplier" }); continue; }
     const project = projectOf(String(r.project ?? ""));
     if (String(r.project ?? "").trim() && !project) { errors.push({ row: i, message: "err_batch_project" }); continue; }
+    const wht = kind === "bill" && String(r.wht ?? "").trim() ? parseMoney(String(r.wht)) : 0;
+    if (!(wht >= 0 && wht <= 100)) { errors.push({ row: i, message: "err_tax_rate" }); continue; }
     const dir = String(r.direction ?? "").trim().toLowerCase();
     const out = !/^(in|deposit|received|receipt|entr|dépôt|depot|\+)/.test(dir);
-    ready.push({ i, date, dueDate: due, out, partnerName, reference: String(r.reference ?? "").trim().slice(0, 60), account, description: String(r.description ?? "").trim().slice(0, 300), amount, vat: yes(r.vat), projectId: project?.id ?? null });
+    ready.push({ i, date, dueDate: due, out, partnerName, reference: String(r.reference ?? "").trim().slice(0, 60), account, description: String(r.description ?? "").trim().slice(0, 300), amount, vat: yes(r.vat), projectId: project?.id ?? null, wht });
   }
   if (kind === "bank" && !opts.bankId) errors.push({ row: -1, message: "err_batch_bank" });
   if (errors.length) return { saved: 0, errors };
@@ -115,7 +117,7 @@ export async function saveBatch(ctx: Ctx, kind: BatchKind, rawRows: BatchRow[], 
           } else {
             const due = x.dueDate ?? addDays(x.date, p?.paymentTerms || 30);
             const id = await saveDocDraft(tx, kind, ctx.companyId, ctx.userId, undefined, {
-              partnerId: p!.id, date: x.date, dueDate: due, notes: "", projectId: x.projectId, supplierRef: kind === "bill" ? x.reference : undefined, whtRate: 0,
+              partnerId: p!.id, date: x.date, dueDate: due, notes: "", projectId: x.projectId, supplierRef: kind === "bill" ? x.reference : undefined, whtRate: x.wht,
             }, [{ description: x.description || x.account.nameEn, quantity: 1, unitPrice: x.amount, vatApplies, accountId: x.account.id, projectId: x.projectId }], ctx.vatRate);
             if (opts.post) await postDoc(tx, kind, ctx.companyId, ctx.userId, id, ctx.settings);
           }

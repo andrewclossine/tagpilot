@@ -11,15 +11,20 @@ import { linkMoves, loadItem, moveStock, reverseDocumentStock } from "./inventor
 /** Invoices (sales) and bills (purchases) share one engine; `kind` picks the tables and the accounting. */
 export type DocKind = "invoice" | "bill";
 
-export type DocLineInput = { description: string; quantity: number; unitPrice: number; vatApplies: boolean; accountId: string; projectId: string | null; itemId?: string | null };
+export type DocLineInput = { description: string; quantity: number; unitPrice: number; vatApplies: boolean; accountId: string; projectId: string | null; itemId?: string | null; /** Bills: withholding tax on this line, in percent. */ whtRate?: number };
 export type DocHeader = {
   partnerId: string; date: string; dueDate: string; notes: string; projectId: string | null;
-  supplierRef?: string; whtRate?: number; attachmentId?: string | null;
+  supplierRef?: string; /** For lines that have no withholding rate of their own. */ whtRate?: number; attachmentId?: string | null;
 };
 
 const tables = (kind: DocKind) => kind === "invoice"
   ? { doc: schema.invoices, lines: schema.invoiceLines, fk: "invoiceId" as const, fkCol: schema.invoiceLines.invoiceId, prefix: "INV-" }
   : { doc: schema.bills, lines: schema.billLines, fk: "billId" as const, fkCol: schema.billLines.billId, prefix: "BILL-" };
+
+const isRate = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
+
+/** The withholding tax a bill bears when paid in full: each line's rate on its amount before VAT. */
+export const billWht = (lines: { amount: number; whtRate: number }[]) => lines.reduce((s, l) => s + (l.amount * l.whtRate) / 100, 0);
 
 export function computeTotals(lines: DocLineInput[], vatRate: number) {
   const out = lines.map((l) => ({ ...l, amount: round2(l.quantity * l.unitPrice) }));
@@ -45,11 +50,13 @@ export async function getDoc(tx: Tx, kind: DocKind, companyId: string, id: strin
 /** Creates or updates a draft document. Returns its id. */
 export async function saveDocDraft(tx: Tx, kind: DocKind, companyId: string, userId: string, id: string | undefined, h: DocHeader, lines: DocLineInput[], vatRate: number) {
   const t = tables(kind);
+  const whtOf = (l: DocLineInput) => l.whtRate ?? h.whtRate ?? 0;
+  if (lines.some((l) => !isRate(whtOf(l)))) throw new UserError("err_tax_rate");
   const totals = computeTotals(lines, vatRate);
   const values = {
     partnerId: h.partnerId, date: h.date, dueDate: h.dueDate, notes: h.notes, projectId: h.projectId,
     subtotal: totals.subtotal, vat: totals.vat, total: totals.total,
-    ...(kind === "bill" ? { supplierRef: h.supplierRef ?? "", whtRate: h.whtRate ?? 0, attachmentId: h.attachmentId ?? null } : {}),
+    ...(kind === "bill" ? { supplierRef: h.supplierRef ?? "", whtRate: lines.length && lines.every((l) => whtOf(l) === whtOf(lines[0])) ? whtOf(lines[0]) : 0, attachmentId: h.attachmentId ?? null } : {}),
   };
   if (id) {
     const d = await getDoc(tx, kind, companyId, id);
@@ -63,7 +70,7 @@ export async function saveDocDraft(tx: Tx, kind: DocKind, companyId: string, use
   }
   await tx.insert(t.lines).values(totals.lines.map((l, i) => ({
     [t.fk]: id!, lineNo: i + 1, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice,
-    vatApplies: l.vatApplies, accountId: l.accountId, projectId: l.projectId || h.projectId || null, itemId: l.itemId || null, amount: l.amount,
+    vatApplies: l.vatApplies, accountId: l.accountId, projectId: l.projectId || h.projectId || null, itemId: l.itemId || null, amount: l.amount, ...(kind === "bill" ? { whtRate: whtOf(l) } : {}),
   })) as never);
   await audit(tx, companyId, userId, "save_draft", kind, id);
   return id;
@@ -74,7 +81,7 @@ export async function postDoc(tx: Tx, kind: DocKind, companyId: string, userId: 
   const t = tables(kind);
   const d = await getDoc(tx, kind, companyId, id);
   if (d.status !== "draft") throw new UserError("err_posted_locked");
-  const docLines = await tx.select().from(t.lines).where(eq(t.fkCol, id));
+  const docLines = await tx.select().from(t.lines).where(eq(t.fkCol, id)).orderBy(t.lines.lineNo);
   if (!docLines.length || d.total <= 0) throw new UserError("err_no_lines");
   if (kind === "bill") {
     const { matchBill } = await import("./receipts");
@@ -170,8 +177,9 @@ export async function payDoc(tx: Tx, kind: DocKind, companyId: string, userId: s
   if (kind === "invoice") {
     lines.push({ accountId: money.id, debit: amount, credit: 0 }, { accountId: partnerAcc, debit: 0, credit: amount, partnerId: d.partnerId });
   } else {
-    // Withholding tax applies to the amount before VAT, in proportion to what is being settled.
-    wht = d.whtRate ? round2((amount * (d.subtotal / d.total) * d.whtRate) / 100) : 0;
+    // Withholding tax applies to each line's amount before VAT at that line's rate, in proportion to what is being settled.
+    const billLines = await tx.select({ amount: schema.billLines.amount, whtRate: schema.billLines.whtRate }).from(schema.billLines).where(eq(schema.billLines.billId, id));
+    wht = round2((amount * billWht(billLines)) / d.total);
     lines.push({ accountId: partnerAcc, debit: amount, credit: 0, partnerId: d.partnerId }, { accountId: money.id, debit: 0, credit: round2(amount - wht) });
     if (wht) lines.push({ accountId: await accountIdByCode(tx, companyId, settings.whtAccount), debit: 0, credit: wht, partnerId: d.partnerId, description: "WHT" });
   }

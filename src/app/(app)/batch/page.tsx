@@ -38,7 +38,7 @@ export default async function BatchPage({ searchParams }: { searchParams: Search
       {kind && canWrite ? (
         <>
           <Tabs current={kind} items={kinds.map((k) => ({ key: k, href: `/batch?type=${k}`, label: t(`batch_type_${k}`) }))} />
-          <BatchGrid key={kind} kind={kind} lang={lang} vat={ctx.company.vatRegistered} currency={ctx.company.currency}
+          <BatchGrid key={kind} kind={kind} lang={lang} vat={ctx.company.vatRegistered} vatRate={ctx.company.vatRate} currency={ctx.company.currency}
             accounts={accounts} partners={partners} canAddNames={ctx.can("partners", "write")} projects={lists.projects.map((p) => p.code)}
             banks={lists.money.map((a) => ({ id: a.id, label: `${a.code} · ${accName(a)}` }))}
             labels={{
@@ -46,6 +46,10 @@ export default async function BatchPage({ searchParams }: { searchParams: Search
               partner: t(kind === "invoice" ? "customer" : kind === "bill" ? "supplier" : "batch_payee"),
               reference: t(kind === "bill" ? "batch_supplier_ref" : "reference"), account: t("account"), description: t("description"),
               amount: t("amount"), vatCol: t("batch_vat"), project: t("project"), total: t("total"), rows: t("batch_rows"),
+              noVat: t("no_vat"), wht: t("batch_wht"), vatLocked: t("vat_locked"),
+              row: t("batch_row"), insertAbove: t("batch_insert_above"), insertBelow: t("batch_insert_below"), copyRow: t("batch_copy_row"), clearRow: t("batch_clear_row"), deleteRow: t("batch_delete_row"),
+              vatAll: t("batch_vat_all"), vatNone: t("batch_vat_none"), columns: t("batch_columns"), columnUsed: t("batch_column_used"), rowSize: t("batch_row_size"), small: t("batch_small"), medium: t("batch_medium"), large: t("batch_large"),
+              resetView: t("batch_reset_view"), resizeHint: t("batch_resize_hint"), resize: t("batch_resize"),
               addRows: t("batch_add_rows"), clear: t("batch_clear"), save: t("batch_save"), saving: t("batch_saving"),
               post: t("batch_post"), postNow: t("batch_post_now"), draft: t("batch_draft"),
               newNames: {
@@ -56,7 +60,7 @@ export default async function BatchPage({ searchParams }: { searchParams: Search
               },
               bank: t("batch_bank"), pasteHint: t("batch_paste_hint"), saved: t("batch_saved"), fix: t("batch_fix"), remove: t("delete"),
               errors: Object.fromEntries(["err_batch_empty", "err_batch_too_many", "err_batch_date", "err_batch_due", "err_batch_amount", "err_batch_account",
-                "err_batch_customer", "err_batch_supplier", "err_batch_no_customer", "err_batch_no_supplier", "err_batch_project", "err_batch_bank", "err_no_access",
+                "err_batch_customer", "err_batch_supplier", "err_batch_no_customer", "err_batch_no_supplier", "err_batch_project", "err_batch_bank", "err_tax_rate", "err_no_access",
                 "err_period_closed", "err_account", "err_use_bills", "err_use_transfer", "err_same_account", "err_fx_account", "err_stock_insufficient", "err_unbalanced",
               ].map((k) => [k, t(k as never)])),
             }} />

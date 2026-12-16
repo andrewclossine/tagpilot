@@ -22,7 +22,7 @@ export async function saveBatchAction(_prev: BatchState, fd: FormData): Promise<
     rows = parsed.map((r) => ({
       date: String(r?.date ?? ""), dueDate: String(r?.dueDate ?? ""), direction: String(r?.direction ?? ""), partner: String(r?.partner ?? ""),
       reference: String(r?.reference ?? ""), account: String(r?.account ?? ""), description: String(r?.description ?? ""),
-      amount: String(r?.amount ?? ""), vat: r?.vat === true, project: String(r?.project ?? ""),
+      amount: String(r?.amount ?? ""), vat: r?.vat === true, project: String(r?.project ?? ""), wht: String(r?.wht ?? ""),
     }));
   } catch { return { kind, saved: 0, errors: [{ row: -1, message: "err_batch_empty" }] }; }
   const result = await saveBatch(

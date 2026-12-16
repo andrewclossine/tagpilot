@@ -440,9 +440,24 @@ tr.lf-output td { font-weight: 600; }
 .side .lang-menu button:hover { background: var(--accent-soft); }
 
 /* Batch entry: a compact grid that reads like a spreadsheet. */
-.batch-grid table { min-width: 1300px; table-layout: fixed; }
+.batch-grid table { table-layout: fixed; }
+.batch-grid th { position: relative; overflow: hidden; text-overflow: ellipsis; }
+.batch-grid .col-size { position: absolute; top: 0; right: 0; width: 10px; height: 100%; cursor: col-resize; touch-action: none; border-right: 2px solid var(--line); }
+.batch-grid .col-size:hover, .batch-grid .col-size:focus-visible { border-right-color: var(--accent, #1d4ed8); outline: none; background: rgba(29, 78, 216, .12); }
+.batch-grid .row-no { width: 100%; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.batch-grid tr.batch-at > td { background: rgba(29, 78, 216, .07); }
+.batch-grid tr.batch-at .row-no { font-weight: 700; color: var(--ink, inherit); }
+.batch-cols { position: relative; }
+.batch-cols > summary { list-style: none; cursor: pointer; }
+.batch-cols > summary::-webkit-details-marker { display: none; }
+.batch-cols-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 260px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .18); }
 .batch-grid td { padding: 3px 4px; }
 .batch-grid td input:not([type="checkbox"]), .batch-grid td select { padding: 6px 8px; border-radius: 6px; min-width: 0; width: 100%; }
+.batch-grid.size-s td { padding: 0 3px; }
+.batch-grid.size-s td input:not([type="checkbox"]), .batch-grid.size-s td select { padding: 2px 6px; font-size: 13px; min-height: 0; height: 26px; border-radius: 4px; }
+.batch-grid.size-s .btn.sm, .batch-grid.size-s .row-no { padding: 0 4px; min-height: 0; }
+.batch-grid.size-l td { padding: 6px 4px; }
+.batch-grid.size-l td input:not([type="checkbox"]), .batch-grid.size-l td select { padding: 11px 10px; font-size: 16px; }
 .batch-grid td input.batch-new { border-color: var(--warn, #b45309); background: var(--warn-soft, #fef3c7); }
 .new-names { border-color: var(--warn, #b45309); }
 .names-list { max-height: 360px; overflow: auto; }

@@ -359,13 +359,14 @@ export const invoiceLines = pgTable("invoice_lines", {
 export const bills = pgTable("bills", {
   ...documentColumns(),
   supplierRef: text("supplier_ref").notNull().default(""),
-  whtRate: numeric("wht_rate", { precision: 5, scale: 2, mode: "number" }).notNull().default(0),
+  whtRate: numeric("wht_rate", { precision: 5, scale: 2, mode: "number" }).notNull().default(0), // the rate all its lines share; the lines hold the rates that count
   goodsReceiptId: uuid("goods_receipt_id"), // the delivery this bill is for: its stock is already in inventory
   purchaseOrderId: uuid("purchase_order_id"), // the purchase order this bill is for
   fromInvoiceId: uuid("from_invoice_id"), // the supplier's own invoice on TAGPILOT this bill was recorded from
 }, (t) => [uniqueIndex("bills_company_number").on(t.companyId, t.number), uniqueIndex("bills_company_from_invoice").on(t.companyId, t.fromInvoiceId)]);
 export const billLines = pgTable("bill_lines", {
   ...docLineColumns(),
+  whtRate: numeric("wht_rate", { precision: 5, scale: 2, mode: "number" }).notNull().default(0), // withholding tax kept back on this line when paying
   billId: uuid("bill_id").notNull().references(() => bills.id, { onDelete: "cascade" }),
 });
 
@@ -656,7 +657,7 @@ export type RecurringKind = "invoice" | "bill" | "journal";
 export type RecurringEvery = "week" | "month" | "quarter" | "year";
 export type RecurringPayload = {
   partnerId?: string | null; projectId?: string | null; notes?: string; reference?: string; memo?: string; supplierRef?: string; whtRate?: number; termDays?: number;
-  docLines?: { description: string; quantity: number; unitPrice: number; vatApplies: boolean; accountId: string; projectId: string | null; itemId: string | null }[];
+  docLines?: { description: string; quantity: number; unitPrice: number; vatApplies: boolean; whtRate?: number; accountId: string; projectId: string | null; itemId: string | null }[];
   journalLines?: { accountId: string; debit: number; credit: number; description: string; projectId: string | null; partnerId: string | null }[];
 };
 

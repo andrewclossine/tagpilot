@@ -32,7 +32,7 @@ export async function saveDoc(fd: FormData) {
     const db = await getDb();
     const draft = (tx: Tx) => saveDocDraft(tx, kind, ctx.company.id, ctx.user.id, id, {
       partnerId, date, dueDate, notes: str(fd, "notes"), projectId: str(fd, "projectId") || null,
-      supplierRef: str(fd, "supplierRef"), whtRate: parseAmount(fd.get("whtRate")),
+      supplierRef: str(fd, "supplierRef"),
     }, lines, vatRate);
     const [p] = await db.select().from(schema.partners).where(and(eq(schema.partners.id, partnerId), eq(schema.partners.companyId, ctx.company.id)));
     if (!p) throw new UserError("err_required");

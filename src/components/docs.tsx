@@ -8,6 +8,7 @@ import { getI18n } from "@/lib/i18n";
 import { bookOptions, docLabels } from "@/lib/data";
 import { moneyAccounts } from "@/lib/ledger";
 import { addDays, daysBetween, round2, today } from "@/lib/format";
+import { billWht } from "@/lib/documents";
 import { ConfirmButton, DocLinesEditor, type DLine, type ItemOpt } from "./editors";
 import { PartnerPicker } from "./PartnerPicker";
 import { Empty, ErrorNote, PageHead, Pill, Tabs } from "./ui";
@@ -141,12 +142,10 @@ export async function DocForm({ kind, ctx, doc, lines, error, receipt = false }:
               {o.projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
             </select>
           </label>
-          {kind === "bill" ? <>
-            <label className="f">{t("supplier_ref")}<input id="supplierRef" name="supplierRef" defaultValue={doc?.supplierRef ?? ""} /></label>
-            <label className="f">{t("wht_rate")}<input id="whtRate" name="whtRate" className="num" inputMode="decimal" defaultValue={doc?.whtRate ?? 0} /></label>
-          </> : null}
+          {kind === "bill" ? <label className="f">{t("supplier_ref")}<input id="supplierRef" name="supplierRef" defaultValue={doc?.supplierRef ?? ""} /></label> : null}
         </div>
         <DocLinesEditor canAddAccount={ctx.can("accounts", "write")} accounts={o.accountOpts} projects={o.projectOpts} initial={lines ?? []} vatRate={vatRate}
+          bill={kind === "bill" ? { noVat: t("no_vat"), wht: t("wht_rate"), whtKept: t("wht_kept"), net: t("net_paid"), vatLocked: t("vat_locked") } : undefined}
           accountTypes={accountTypes} defaultAccountId={defaultAcc} labels={docLabels(t)} items={items} />
         <label className="f">{t("notes")}<textarea id="notes" name="notes" rows={2} defaultValue={doc?.notes ?? ""} /></label>
         <div className="small muted">{receipt ? t("sr_note") : <>{t(kind === "invoice" ? "issued_note" : "approved_note")}{kind === "bill" ? ` ${t("wht_note")}` : ""}</>}</div>
@@ -181,6 +180,8 @@ export async function DocView({ kind, ctx, doc, error }: { kind: DocKind; ctx: C
     creditableLines(db, kind, doc.id),
   ]);
   const credited = round2(notes.filter((n) => n.status === "posted").reduce((s, n) => s + n.total, 0));
+  const whtOf = (l: object) => ("whtRate" in l ? (l.whtRate as number) : 0);
+  const wht = round2(billWht(lines.map((l) => ({ amount: l.amount, whtRate: whtOf(l) })))), span = kind === "bill" ? 5 : 4;
   const isReceipt = kind === "invoice" && doc.docType === "receipt";
   const balance = round2(doc.total - doc.amountPaid);
   const canPay = ctx.can(kind === "invoice" ? "sales" : "purchases", "write") && (doc.status === "open" || doc.status === "partial");
@@ -204,7 +205,6 @@ export async function DocView({ kind, ctx, doc, error }: { kind: DocKind; ctx: C
             <div><div className="label">{t("date")}</div>{doc.date}</div>
             <div><div className="label">{t("due_date")}</div>{doc.dueDate}</div>
             {doc.supplierRef ? <div><div className="label">{t("supplier_ref")}</div>{doc.supplierRef}</div> : null}
-            {doc.whtRate ? <div><div className="label">{t("wht_rate")}</div>{doc.whtRate}%</div> : null}
           </div>
           {doc.entryId ? <Link href={`/journal/${doc.entryId}`} className="small">{t("open_entry")} →</Link> : null}
           {doc.attachmentId ? <a href={`/api/files/${doc.attachmentId}`} target="_blank" rel="noopener" className="small">{t("attachment")} →</a> : null}
@@ -256,15 +256,16 @@ export async function DocView({ kind, ctx, doc, error }: { kind: DocKind; ctx: C
         </div>
         <div className="panel stack">
           <div className="tbl-wrap"><table>
-            <thead><tr><th>{t("description")}</th><th className="num">{t("qty")}</th><th className="num">{t("unit_price")}</th><th>{t("vat")}</th><th className="num">{t("amount")}</th></tr></thead>
+            <thead><tr><th>{t("description")}</th><th className="num">{t("qty")}</th><th className="num">{t("unit_price")}</th><th>{t("vat")}</th>{kind === "bill" ? <th className="num">{t("wht_rate")}</th> : null}<th className="num">{t("amount")}</th></tr></thead>
             <tbody>
-              {lines.map((l) => <tr key={l.id}><td>{l.description}</td><td className="num">{l.quantity}</td><td className="num">{money(l.unitPrice, 2)}</td><td>{l.vatApplies ? "✓" : ""}</td><td className="num">{money(l.amount, 2)}</td></tr>)}
-              <tr><td colSpan={4} className="num">{t("subtotal")}</td><td className="num">{money(doc.subtotal, 2)}</td></tr>
-              <tr><td colSpan={4} className="num">{t("vat")}</td><td className="num">{money(doc.vat, 2)}</td></tr>
-              <tr className="total"><td colSpan={4} className="num">{t("total")}</td><td className="num">{money(doc.total, 2)}</td></tr>
-              {credited ? <tr><td colSpan={4} className="num">{t("cn_credited")}</td><td className="num">{money(credited, 2)}</td></tr> : null}
-              <tr><td colSpan={4} className="num">{t("amount_paid")}</td><td className="num">{money(round2(doc.amountPaid - credited), 2)}</td></tr>
-              <tr className="total"><td colSpan={4} className="num">{t("balance_due")}</td><td className="num">{money(balance, 2)}</td></tr>
+              {lines.map((l) => <tr key={l.id}><td>{l.description}</td><td className="num">{l.quantity}</td><td className="num">{money(l.unitPrice, 2)}</td><td>{l.vatApplies && doc.vat ? "✓" : ""}</td>{kind === "bill" ? <td className="num">{whtOf(l) ? `${whtOf(l)}%` : ""}</td> : null}<td className="num">{money(l.amount, 2)}</td></tr>)}
+              <tr><td colSpan={span} className="num">{t("subtotal")}</td><td className="num">{money(doc.subtotal, 2)}</td></tr>
+              <tr><td colSpan={span} className="num">{t("vat")}</td><td className="num">{money(doc.vat, 2)}</td></tr>
+              <tr className="total"><td colSpan={span} className="num">{t("total")}</td><td className="num">{money(doc.total, 2)}</td></tr>
+              {wht ? <tr><td colSpan={span} className="num">{t("wht_kept")}</td><td className="num">{money(wht, 2)}</td></tr> : null}
+              {credited ? <tr><td colSpan={span} className="num">{t("cn_credited")}</td><td className="num">{money(credited, 2)}</td></tr> : null}
+              <tr><td colSpan={span} className="num">{t("amount_paid")}</td><td className="num">{money(round2(doc.amountPaid - credited), 2)}</td></tr>
+              <tr className="total"><td colSpan={span} className="num">{t("balance_due")}</td><td className="num">{money(balance, 2)}</td></tr>
             </tbody>
           </table></div>
           {doc.notes ? <div className="small">{doc.notes}</div> : null}
@@ -362,7 +363,7 @@ export async function DocPage({ kind, ctx, id, error }: { kind: DocKind; ctx: Ct
     const fk = kind === "invoice" ? schema.invoiceLines.invoiceId : schema.billLines.billId;
     const lines = await db.select().from(lineTable).where(eq(fk, id)).orderBy(lineTable.lineNo);
     return <DocForm kind={kind} ctx={ctx} doc={doc} error={error} lines={lines.map((l) => ({
-      description: l.description, quantity: String(l.quantity), unitPrice: String(l.unitPrice), vatApplies: l.vatApplies, accountId: l.accountId, projectId: l.projectId ?? "", itemId: l.itemId ?? "",
+      description: l.description, quantity: String(l.quantity), unitPrice: String(l.unitPrice), vatApplies: l.vatApplies, accountId: l.accountId, projectId: l.projectId ?? "", itemId: l.itemId ?? "", ...("whtRate" in l ? { whtRate: String(l.whtRate) } : {}),
     }))} />;
   }
   return <DocView kind={kind} ctx={ctx} doc={doc} error={error} />;

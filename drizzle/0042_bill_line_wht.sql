@@ -1,0 +1,2 @@
+ALTER TABLE "bill_lines" ADD COLUMN "wht_rate" numeric(5, 2) DEFAULT 0 NOT NULL;--> statement-breakpoint
+UPDATE "bill_lines" l SET "wht_rate" = b."wht_rate" FROM "bills" b WHERE b."id" = l."bill_id" AND b."wht_rate" <> 0;

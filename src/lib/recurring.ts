@@ -46,7 +46,7 @@ export async function templateFrom(tx: Tx, companyId: string, kind: RecurringKin
     payload: {
       partnerId: d.partnerId, projectId: d.projectId, notes: d.notes, termDays: Math.max(0, daysBetween(d.date, d.dueDate)),
       supplierRef: bill?.supplierRef ?? "", whtRate: bill?.whtRate ?? 0,
-      docLines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, vatApplies: l.vatApplies, accountId: l.accountId, projectId: l.projectId, itemId: l.itemId })),
+      docLines: lines.map((l) => ({ ...("whtRate" in l ? { whtRate: l.whtRate as number } : {}), description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, vatApplies: l.vatApplies, accountId: l.accountId, projectId: l.projectId, itemId: l.itemId })),
     },
   };
 }

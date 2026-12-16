@@ -173,16 +173,18 @@ function NewNameDialog({ kind, labels, onClose, onAdded }: {
 }
 
 // ---------- invoice & bill lines ----------
-export type DLine = { description: string; quantity: string; unitPrice: string; vatApplies: boolean; accountId: string; projectId: string; itemId?: string };
+export type DLine = { description: string; quantity: string; unitPrice: string; vatApplies: boolean; accountId: string; projectId: string; itemId?: string; /** Bills: withholding tax on the line, in percent. */ whtRate?: string };
+/** The words of what a bill's lines add: VAT or not, and withholding tax, line by line. */
+export type BillTax = Record<"noVat" | "wht" | "whtKept" | "net" | "vatLocked", string>;
 /** A product or service offered on the line: picking it fills in the description, price and account. */
 export type ItemOpt = { id: string; label: string; name: string; price: number; accountId: string; stock: number | null; unit: string };
 
-export function DocLinesEditor({ accounts, projects, initial, vatRate, labels, accountTypes, defaultAccountId, readOnly, items = [], canAddAccount }: {
-  accounts: AccountOpt[]; projects: ProjectOpt[]; initial: DLine[]; vatRate: number; readOnly?: boolean; canAddAccount?: boolean;
+export function DocLinesEditor({ accounts, projects, initial, vatRate, labels, accountTypes, defaultAccountId, readOnly, items = [], canAddAccount, bill }: {
+  bill?: BillTax; accounts: AccountOpt[]; projects: ProjectOpt[]; initial: DLine[]; vatRate: number; readOnly?: boolean; canAddAccount?: boolean;
   accountTypes: readonly string[]; defaultAccountId: string; items?: ItemOpt[];
   labels: Record<"description" | "qty" | "unit_price" | "vat" | "account" | "project" | "add_line" | "subtotal" | "total" | "delete" | "item", string> & { types: Record<string, string>; picker: PickerLabels };
 }) {
-  const blank = (): DLine => ({ description: "", quantity: "1", unitPrice: "", vatApplies: vatRate > 0, accountId: defaultAccountId, projectId: "", itemId: "" });
+  const blank = (): DLine => ({ description: "", quantity: "1", unitPrice: "", vatApplies: vatRate > 0, accountId: defaultAccountId, projectId: "", itemId: "", whtRate: "0" });
   const [lines, setLines] = useState<DLine[]>(initial.length ? initial : [blank()]);
   const set = <K extends keyof DLine>(i: number, k: K, v: DLine[K]) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const pick = (i: number, itemId: string) => {
@@ -194,15 +196,20 @@ export function DocLinesEditor({ accounts, projects, initial, vatRate, labels, a
   const amounts = lines.map((l) => Math.round(num(l.quantity) * num(l.unitPrice) * 100) / 100);
   const subtotal = amounts.reduce((s, a) => s + a, 0);
   const vat = lines.reduce((s, l, i) => s + (l.vatApplies ? Math.round(amounts[i] * vatRate) / 100 : 0), 0);
+  const wht = bill ? Math.round(lines.reduce((s, l, i) => s + amounts[i] * num(l.whtRate ?? "0"), 0)) / 100 : 0;
+  // Another line starts with the taxes of the one before it: the lines of a bill mostly share them.
+  const addLine = () => setLines((ls) => [...ls, { ...blank(), ...(bill && ls.length ? { vatApplies: ls[ls.length - 1].vatApplies, whtRate: ls[ls.length - 1].whtRate } : {}) }]);
   const payload = JSON.stringify(lines.map((l) => ({
+    ...(bill ? { whtRate: num(l.whtRate ?? "0") } : {}),
     description: l.description, quantity: num(l.quantity), unitPrice: num(l.unitPrice), vatApplies: l.vatApplies, accountId: l.accountId, projectId: l.projectId || null, itemId: l.itemId || null,
   })));
   const withItems = items.length > 0;
+  const span = (withItems ? 7 : 6) + (bill ? 1 : 0);
   return (
     <div className="tbl-wrap">
       <input type="hidden" name="lines" value={payload} />
       <table className="lines">
-        <thead><tr>{withItems ? <th>{labels.item}</th> : null}<th>{labels.description}</th><th className="num">{labels.qty}</th><th className="num">{labels.unit_price}</th><th>{labels.vat}</th><th>{labels.account}</th><th>{labels.project}</th><th className="num">{labels.total}</th><th /></tr></thead>
+        <thead><tr>{withItems ? <th>{labels.item}</th> : null}<th>{labels.description}</th><th className="num">{labels.qty}</th><th className="num">{labels.unit_price}</th><th>{labels.vat}</th>{bill ? <th className="num">{bill.wht}</th> : null}<th>{labels.account}</th><th>{labels.project}</th><th className="num">{labels.total}</th><th /></tr></thead>
         <tbody>
           {lines.map((l, i) => (
             <tr key={i}>
@@ -215,7 +222,12 @@ export function DocLinesEditor({ accounts, projects, initial, vatRate, labels, a
               <td style={{ minWidth: 200 }}><input id={`d-${i}`} value={l.description} onChange={(e) => set(i, "description", e.target.value)} disabled={readOnly} aria-label={labels.description} /></td>
               <td><input id={`q-${i}`} className="num" style={{ minWidth: 70 }} inputMode="decimal" value={l.quantity} onChange={(e) => set(i, "quantity", e.target.value)} disabled={readOnly} aria-label={labels.qty} /></td>
               <td><input id={`p-${i}`} className="num" inputMode="decimal" value={l.unitPrice} onChange={(e) => set(i, "unitPrice", e.target.value)} disabled={readOnly} aria-label={labels.unit_price} /></td>
-              <td style={{ textAlign: "center" }}><input id={`v-${i}`} type="checkbox" checked={l.vatApplies} onChange={(e) => set(i, "vatApplies", e.target.checked)} disabled={readOnly || vatRate === 0} aria-label={labels.vat} /></td>
+              {bill ? <>
+                <td><select id={`v-${i}`} value={l.vatApplies && vatRate > 0 ? "1" : "0"} onChange={(e) => set(i, "vatApplies", e.target.value === "1")} disabled={readOnly || vatRate === 0} aria-label={`${labels.vat} ${i + 1}`} style={{ minWidth: 112 }}>
+                  {vatRate > 0 ? <option value="1">{labels.vat} {vatRate}%</option> : null}<option value="0">{bill.noVat}</option>
+                </select></td>
+                <td><input id={`w-${i}`} className="num" style={{ minWidth: 70 }} inputMode="decimal" list="wht-rates" value={l.whtRate ?? "0"} onFocus={(e) => e.target.select()} onChange={(e) => set(i, "whtRate", e.target.value)} disabled={readOnly} aria-label={`${bill.wht} ${i + 1}`} /></td>
+              </> : <td style={{ textAlign: "center" }}><input id={`v-${i}`} type="checkbox" checked={l.vatApplies} onChange={(e) => set(i, "vatApplies", e.target.checked)} disabled={readOnly || vatRate === 0} aria-label={labels.vat} /></td>}
               <td><AccountSelect id={`a-${i}`} accounts={accounts} only={accountTypes} value={l.accountId} onChange={(v) => set(i, "accountId", v)} picker={labels.picker} canAdd={canAddAccount} disabled={readOnly} /></td>
               <td><ProjectSelect id={`j-${i}`} projects={projects} value={l.projectId} onChange={(v) => set(i, "projectId", v)} disabled={readOnly} noneLabel="—" /></td>
               <td className="num">{fmt(amounts[i])}</td>
@@ -224,12 +236,18 @@ export function DocLinesEditor({ accounts, projects, initial, vatRate, labels, a
           ))}
         </tbody>
         <tfoot>
-          <tr><td colSpan={withItems ? 7 : 6}>{readOnly ? null : <button type="button" className="btn ghost" onClick={() => setLines((ls) => [...ls, blank()])}>+ {labels.add_line}</button>}</td><td /><td /></tr>
-          <tr><td colSpan={withItems ? 7 : 6} className="num">{labels.subtotal}</td><td className="num">{fmt(subtotal)}</td><td /></tr>
-          <tr><td colSpan={withItems ? 7 : 6} className="num">{labels.vat} {vatRate}%</td><td className="num">{fmt(vat)}</td><td /></tr>
-          <tr className="total"><td colSpan={withItems ? 7 : 6} className="num">{labels.total}</td><td className="num">{fmt(subtotal + vat)}</td><td /></tr>
+          <tr><td colSpan={span}>{readOnly ? null : <button type="button" className="btn ghost" onClick={addLine}>+ {labels.add_line}</button>}</td><td /><td /></tr>
+          <tr><td colSpan={span} className="num">{labels.subtotal}</td><td className="num">{fmt(subtotal)}</td><td /></tr>
+          <tr><td colSpan={span} className="num">{labels.vat} {vatRate}%</td><td className="num">{fmt(vat)}</td><td /></tr>
+          <tr className="total"><td colSpan={span} className="num">{labels.total}</td><td className="num">{fmt(subtotal + vat)}</td><td /></tr>
+          {bill && wht ? <>
+            <tr><td colSpan={span} className="num">{bill.whtKept}</td><td className="num">{fmt(-wht)}</td><td /></tr>
+            <tr><td colSpan={span} className="num">{bill.net}</td><td className="num">{fmt(subtotal + vat - wht)}</td><td /></tr>
+          </> : null}
         </tfoot>
       </table>
+      {bill ? <datalist id="wht-rates"><option value="0" /><option value="3" /><option value="5" /><option value="15" /></datalist> : null}
+      {bill && vatRate === 0 ? <div className="small muted">{bill.vatLocked}</div> : null}
     </div>
   );
 }
