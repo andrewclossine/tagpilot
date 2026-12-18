@@ -38,7 +38,7 @@ async function tellAdmins(companyId: string, subject: string, en: string[], fr: 
 }
 
 /** Tells the platform owners that a subscriber did something that waits for them. */
-async function tellOwners(subject: string, lines: string[]) {
+export async function tellOwners(subject: string, lines: string[]) {
   const db = await getDb();
   const owners = await db.select({ email: schema.platformAdmins.email }).from(schema.platformAdmins);
   const base = await appUrl();

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { getI18n } from "@/lib/i18n";
 import { addDays, isUuid, localDateTime, timeZoneOf, today } from "@/lib/format";
@@ -10,7 +10,7 @@ import { ConfirmButton } from "@/components/editors";
 import { Empty, ErrorNote, PageHead, Pill } from "@/components/ui";
 import { cookies } from "next/headers";
 import { resetUserPassword } from "../../../actions";
-import { cancelSubscriptionAction, checkCardPayment, confirmTransfer, extendTrial, reactivateCompany, recordPayment, refundCancel, refundPaid, refundResend, rejectTransfer, suspendCompany } from "../../../actions";
+import { cancelSubscriptionAction, checkCardPayment, confirmTransfer, extendTrial, reactivateCompany, recordPayment, refundCancel, refundPaid, refundResend, rejectTransfer, suspendCompany, markAbuseHandled } from "../../../actions";
 
 const PAY_PILL = { successful: "paid", failed: "void", pending: "open", refunded: "cancelled" } as const;
 const REFUND_PILL = { awaiting_details: "open", details_received: "requested", paid: "paid", cancelled: "void" } as const;
@@ -25,11 +25,13 @@ export default async function PlatformCompanyPage({ params, searchParams }: { pa
   const db = await getDb();
   const [c] = await db.select().from(schema.companies).where(eq(schema.companies.id, id));
   if (!c) notFound();
-  const [people, payments, refunds] = await Promise.all([
+  const [people, payments, refunds, reports, [mailed]] = await Promise.all([
     db.select({ u: schema.users, role: schema.memberships.role }).from(schema.memberships).innerJoin(schema.users, eq(schema.users.id, schema.memberships.userId))
       .where(eq(schema.memberships.companyId, id)).orderBy(schema.users.name),
     db.select().from(schema.subscriptionPayments).where(eq(schema.subscriptionPayments.companyId, id)).orderBy(desc(schema.subscriptionPayments.createdAt)),
     db.select().from(schema.subscriptionRefunds).where(eq(schema.subscriptionRefunds.companyId, id)).orderBy(desc(schema.subscriptionRefunds.createdAt)),
+    db.select().from(schema.abuseReports).where(eq(schema.abuseReports.companyId, id)).orderBy(desc(schema.abuseReports.createdAt)),
+    db.select({ n: sql<number>`coalesce(sum(${schema.orgMailLog.recipients}), 0)` }).from(schema.orgMailLog).where(and(eq(schema.orgMailLog.companyId, id), gt(schema.orgMailLog.at, new Date(Date.now() - 86400000)))),
   ]);
   const paid = payments.filter((p) => p.status === "successful");
   const active = !!c.paidUntil && c.paidUntil.getTime() > Date.now();
@@ -41,7 +43,7 @@ export default async function PlatformCompanyPage({ params, searchParams }: { pa
     [t("country"), [c.city, c.country].filter(Boolean).join(", ")], [t("email"), c.email], [t("phone"), c.phone], [t("tin"), c.tin],
     [t("co_reg"), c.registrationNo], [t("org_type"), c.orgType], [t("currency"), c.currency], [t("plt_signed_up"), c.createdAt.toISOString().slice(0, 10)],
     [t("plt_apps"), c.modules.map((m) => t(`module_${m}`)).join(", ")], [t("plt_trial_ends"), c.trialEndsAt.toISOString().slice(0, 10)],
-    [t("billing_active_until"), c.paidUntil ? c.paidUntil.toISOString().slice(0, 10) : "—"],
+    [t("billing_active_until"), c.paidUntil ? c.paidUntil.toISOString().slice(0, 10) : "—"], [t("plt_mails_today"), String(Number(mailed?.n ?? 0))],
   ];
   return (
     <div className="stack">
@@ -58,6 +60,22 @@ export default async function PlatformCompanyPage({ params, searchParams }: { pa
       <div className="panel">
         <div className="fields">{fields.filter(([, v]) => v).map(([k, v]) => <div key={k}><div className="label">{k}</div>{v}</div>)}</div>
       </div>
+      {reports.length ? (
+        <div className={`panel stack${reports.some((r) => !r.handledAt) ? " abuse-open" : ""}`} id="abuse">
+          <h2>{t("abuse_reports")} · {reports.length}</h2>
+          {reports.map((r) => (
+            <div key={r.id} className="stack" style={{ gap: 4, borderTop: "1px solid var(--line)", paddingTop: 10 }}>
+              <div className="row small" style={{ gap: 8, flexWrap: "wrap" }}>
+                <b>{localDateTime(r.createdAt, timeZoneOf(c.country))}</b><span className="muted">{r.email || "—"} · {r.ip}</span><span className="spacer" />
+                {r.handledAt ? <Pill kind="paid">{t("abuse_handled")} · {r.handledBy}</Pill> : (
+                  <form action={markAbuseHandled}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="reportId" value={r.id} /><button type="submit" className="btn sm">{t("abuse_mark")}</button></form>
+                )}
+              </div>
+              <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.message}</div>
+            </div>
+          ))}
+        </div>
+      ) : null}
       <div className="panel stack">
         <h2>{t("plt_users")} · {people.length}</h2>
         <div className="tbl-wrap"><table>

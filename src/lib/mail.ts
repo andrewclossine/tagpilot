@@ -118,11 +118,12 @@ export type Attachment = { filename: string; content: Buffer; contentType: strin
  * Sends one email. Without an email server on a developer's computer the message is printed in the terminal
  * instead, so password reset can still be tried.
  */
-export async function sendMail(to: string, subject: string, text: string, html: string, attachments: Attachment[] = [], settings?: MailSettings) {
+export async function sendMail(to: string, subject: string, text: string, html: string, attachments: Attachment[] = [], settings?: MailSettings,
+  /** An organisation's email: its name shows as the sender and replies go to it. */ as?: { fromName?: string; replyTo?: string }) {
   const cfg = settings ?? await mailSettings();
   if (!cfg) {
     if (process.env.NODE_ENV === "production") throw new Error("SMTP is not configured");
-    console.log(`\n--- email to ${to} (SMTP not configured) ---\n${subject}\n\n${text}\n${attachments.map((a) => `[attachment: ${a.filename}, ${a.content.length} bytes]`).join("\n")}\n---\n`);
+    console.log(`\n--- email to ${to}${as?.replyTo ? ` (reply to ${as.replyTo})` : ""} (SMTP not configured) ---\n${subject}\n\n${text}\n${attachments.map((a) => `[attachment: ${a.filename}, ${a.content.length} bytes]`).join("\n")}\n---\n`);
     return;
   }
   const transport = nodemailer.createTransport({
@@ -130,5 +131,8 @@ export async function sendMail(to: string, subject: string, text: string, html: 
     auth: cfg.user ? { user: cfg.user, pass: cfg.pass } : undefined,
     connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000,
   });
-  await transport.sendMail({ from: cfg.from, to, subject, text, html, attachments });
+  // The address stays TAGPILOT's own, so the email passes the domain's checks; only the name shown changes.
+  const address = /<([^>]+)>/.exec(cfg.from)?.[1] ?? cfg.from.trim();
+  const from = as?.fromName ? { name: as.fromName.replace(/["<>\r\n]/g, "").slice(0, 120), address } : cfg.from;
+  await transport.sendMail({ from, to, subject, text, html, attachments, ...(as?.replyTo ? { replyTo: as.replyTo } : {}) });
 }

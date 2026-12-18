@@ -6,7 +6,8 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { getDb, schema, type Db, type Tx } from "@/db";
 import type { EsignFieldType } from "@/db/schema";
 import { readAttachment, saveAttachment } from "./storage";
-import { mailConfigured, sendMail } from "./mail";
+import { mailConfigured } from "./mail";
+import { sendOrgMail } from "./org-mail";
 import { localDateTime, timeZoneOf } from "./format";
 
 export type EsignDoc = typeof schema.esignDocuments.$inferSelect;
@@ -53,7 +54,7 @@ export async function invite(db: Db | Tx, doc: EsignDoc, company: { name: string
       const link = signLink(s.token);
       const body = `${sender.name} (${company.name}) asks you to sign "${doc.title}".${doc.message ? `\n\n${doc.message}` : ""}\n\nOpen the document and sign: ${link}\n\nThis link is personal: do not forward it.`;
       try {
-        await sendMail(s.email, `Please sign: ${doc.title}`, body,
+        await sendOrgMail(db, doc.companyId, s.email, `Please sign: ${doc.title}`, body,
           `<p>${esc(sender.name)} (${esc(company.name)}) asks you to sign <b>${esc(doc.title)}</b>.</p>${doc.message ? `<p>${esc(doc.message)}</p>` : ""}<p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#1d4ed8;color:#fff;border-radius:6px;text-decoration:none">Review and sign</a></p><p style="color:#56647a;font-size:12px">This link is personal: do not forward it.</p>`);
         emailed = true;
       } catch (e) { console.error("e-sign invitation not emailed", e); }
@@ -158,7 +159,7 @@ export async function finalize(db: Db, documentId: string) {
     const to = [...new Set([...signers.map((s) => s.email), owner?.email ?? ""].filter(Boolean))];
     for (const addr of to) {
       try {
-        await sendMail(addr, `Signed: ${doc.title}`, `Everyone has signed "${doc.title}". The signed copy with its certificate is attached.\n\n${company.name}`,
+        await sendOrgMail(db, doc.companyId, addr, `Signed: ${doc.title}`, `Everyone has signed "${doc.title}". The signed copy with its certificate is attached.\n\n${company.name}`,
           `<p>Everyone has signed <b>${esc(doc.title)}</b>. The signed copy with its certificate is attached.</p><p>${esc(company.name)}</p>`,
           [{ filename: file.name, content: bytes, contentType: "application/pdf" }]);
       } catch (e) { console.error("signed copy not emailed", e); }

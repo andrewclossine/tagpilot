@@ -7,7 +7,7 @@ import { addDays, round2, today } from "./format";
 import { UserError } from "./ledger";
 import { nextNumber } from "./numbering";
 import { audit } from "./audit";
-import { sendMail } from "./mail";
+import { sendOrgMail } from "./org-mail";
 
 export type Tender = typeof schema.tenders.$inferSelect;
 export type Bid = typeof schema.bids.$inferSelect;
@@ -93,7 +93,7 @@ export async function notifySuppliers(db: Db, partnerIds: string[], subject: str
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!)).replace(/\n/g, "<br>");
   for (const p of partners) {
     if (!p.email) continue;
-    try { await sendMail(p.email, subject, `${p.name},\n\n${text}`, `<p>${esc(p.name)},</p><p>${esc(text)}</p>`); }
+    try { await sendOrgMail(db, p.companyId, p.email, subject, `${p.name},\n\n${text}`, `<p>${esc(p.name)},</p><p>${esc(text)}</p>`); }
     catch (e) { console.error("Supplier email failed", e); }
   }
 }

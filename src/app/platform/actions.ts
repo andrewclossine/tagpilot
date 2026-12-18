@@ -55,6 +55,18 @@ export async function suspendCompany(fd: FormData) {
   redirect(back(id));
 }
 
+/** A report of misuse has been looked at. */
+export async function markAbuseHandled(fd: FormData) {
+  const owner = await requirePlatformOwner();
+  const id = str(fd, "id"), reportId = str(fd, "reportId");
+  await companyOf(id);
+  if (!isUuid(reportId)) redirect(back(id));
+  const db = await getDb();
+  await db.update(schema.abuseReports).set({ handledAt: new Date(), handledBy: owner.email }).where(and(eq(schema.abuseReports.id, reportId), eq(schema.abuseReports.companyId, id)));
+  revalidatePath(`/platform/companies/${id}`);
+  redirect(back(id));
+}
+
 export async function reactivateCompany(fd: FormData) {
   const owner = await requirePlatformOwner();
   const id = str(fd, "id");

@@ -6,7 +6,8 @@ import type { Ctx } from "./auth";
 import { daysBetween, money as fmtMoney, round2, today } from "./format";
 import { dict, type Key } from "./i18n-dict";
 import { UserError } from "./ledger";
-import { mailConfigured, sendMail } from "./mail";
+import { mailConfigured } from "./mail";
+import { sendOrgMail } from "./org-mail";
 import { buildInvoicePdf } from "./pdf-data";
 import { audit } from "./audit";
 import { autoDepreciate } from "./assets";
@@ -36,10 +37,10 @@ export async function sendReminder(company: Ctx["company"], userId: string | nul
   const amount = `${fmtMoney(row.balance, lang, 2)} ${company.currency}`;
   const text = t("rem_mail_body").replace("{number}", row.d.number).replace("{amount}", amount).replace("{due}", row.d.dueDate).replace("{days}", String(row.late));
   const { pdf, filename } = await buildInvoicePdf({ company } as Ctx, invoiceId);
-  await sendMail(row.customer.email, `${t("rem_mail_subject")} ${row.d.number} - ${company.name}`,
+  await sendOrgMail(db, company.id, row.customer.email, `${t("rem_mail_subject")} ${row.d.number} - ${company.name}`,
     `${t("reset_mail_hello")} ${row.customer.name},\n\n${text}\n\n${company.name}`,
     `<p>${t("reset_mail_hello")} ${html(row.customer.name)},</p><p>${html(text)}</p><p>${html(company.name)}</p>`,
-    [{ filename, content: pdf, contentType: "application/pdf" }]);
+    [{ filename, content: pdf, contentType: "application/pdf" }], lang);
   await db.update(schema.invoices).set({ remindedAt: new Date(), reminders: row.d.reminders + 1 }).where(eq(schema.invoices.id, invoiceId));
   await audit(db, company.id, userId, "remind", "invoice", row.d.number, { to: row.customer.email, balance: row.balance });
   return row.customer.email;

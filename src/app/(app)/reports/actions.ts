@@ -8,7 +8,8 @@ import { requireView, requireWrite } from "@/lib/auth";
 import { fail } from "@/lib/actions";
 import { getI18n } from "@/lib/i18n";
 import { UserError } from "@/lib/ledger";
-import { mailConfigured, sendMail } from "@/lib/mail";
+import { mailConfigured } from "@/lib/mail";
+import { sendOrgMail } from "@/lib/org-mail";
 import { isReportKind, reportArea } from "@/lib/reports";
 import { readQuery, reportFiles } from "@/lib/report-view";
 import { isIsoDate, str } from "@/lib/format";
@@ -49,12 +50,12 @@ export async function emailReport(fd: FormData) {
     const params = new URLSearchParams(str(fd, "query"));
     const query = readQuery(ctx, (k) => params.get(k));
     const { files, title, report } = await reportFiles(ctx, kind, query, { pdf: format !== "xlsx", xlsx: format === "xlsx" || format === "both" });
-    const { t } = await getI18n();
+    const { t, lang } = await getI18n();
+    const db = await getDb();
     const message = str(fd, "message").slice(0, 2000) || `${t("r_mail_body")} ${title} (${report.period}).`;
     const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!)).replace(/\n/g, "<br>");
-    await sendMail(to.join(", "), `${title} - ${ctx.company.name}`, `${message}\n\n${ctx.user.name}\n${ctx.company.name}`,
-      `<p>${esc(message)}</p><p>${esc(ctx.user.name)}<br>${esc(ctx.company.name)}</p>`, files);
-    const db = await getDb();
+    await sendOrgMail(db, ctx.company.id, to.join(", "), `${title} - ${ctx.company.name}`, `${message}\n\n${ctx.user.name}\n${ctx.company.name}`,
+      `<p>${esc(message)}</p><p>${esc(ctx.user.name)}<br>${esc(ctx.company.name)}</p>`, files, lang);
     await audit(db, ctx.company.id, ctx.user.id, "email", "report", kind, { to, format });
   } catch (e) { fail(e, back); }
   redirect(`${back}${back.includes("?") ? "&" : "?"}emailed=${encodeURIComponent(to.join(", "))}`);

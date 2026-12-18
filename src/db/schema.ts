@@ -1621,3 +1621,24 @@ export const qrScans = pgTable("qr_scans", {
   os: text("os").notNull().default(""),          // Android, iOS, Windows...
   browser: text("browser").notNull().default(""),
 }, (t) => [index("qr_scans_code").on(t.codeId, t.at)]);
+
+// ---------- email sent in an organisation's name ----------
+/** Each email an organisation sent to people outside it, to hold organisations on a free trial to a daily limit. */
+export const orgMailLog = pgTable("org_mail_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  recipients: integer("recipients").notNull().default(1),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("org_mail_log_company_at").on(t.companyId, t.at)]);
+
+/** Someone who received an email sent through TAGPILOT says it was unwanted or fraudulent. */
+export const abuseReports = pgTable("abuse_reports", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  companyId: uuid("company_id").references(() => companies.id, { onDelete: "set null" }),
+  email: text("email").notNull().default(""), // the reporter's, when they give it
+  message: text("message").notNull(),
+  ip: text("ip").notNull().default(""),
+  handledAt: timestamp("handled_at", { withTimezone: true }),
+  handledBy: text("handled_by").notNull().default(""),
+  createdAt: created(),
+}, (t) => [index("abuse_reports_company").on(t.companyId)]);
