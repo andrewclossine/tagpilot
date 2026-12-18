@@ -5,6 +5,7 @@ import { canStoreSecrets, savedMailSettings } from "@/lib/mail";
 import { ConfirmButton } from "@/components/editors";
 import { ErrorNote, PageHead } from "@/components/ui";
 import { clearMailAction, saveMailAction, testMailAction } from "../../actions";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export const metadata = { title: "Email" };
 
@@ -39,7 +40,7 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
         <div className="fields">
           <label className="f">{t("ml_user")}<input id="ml-user" name="user" defaultValue={m.user} autoComplete="off" disabled={!canSave} /></label>
           <label className="f">{t("ml_pass")}
-            <input id="ml-pass" name="pass" type="password" autoComplete="new-password" placeholder={m.hasPass && m.passReadable ? t("ml_pass_keep") : ""} disabled={!canSave} /></label>
+            <PasswordInput id="ml-pass" name="pass" autoComplete="new-password" placeholder={m.hasPass && m.passReadable ? t("ml_pass_keep") : ""} disabled={!canSave} show={t("pw_show")} hide={t("pw_hide")} /></label>
         </div>
         <label className="f">{t("ml_from")}<input id="ml-from" name="from" defaultValue={m.from} placeholder="TAGPILOT <no-reply@tagpilotsolution.com>" disabled={!canSave} /></label>
         <div className="small muted">{t("ml_from_help")}</div>

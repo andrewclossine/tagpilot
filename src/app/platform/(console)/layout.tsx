@@ -3,6 +3,7 @@ import { requirePlatformOwner } from "@/lib/platform";
 import { getI18n } from "@/lib/i18n";
 import { Logo } from "@/components/Logo";
 import { platformSignOut } from "../session";
+import { IdleSignOut } from "@/components/IdleSignOut";
 
 export const metadata = { title: "Platform" };
 
@@ -23,6 +24,7 @@ export default async function PlatformLayout({ children }: { children: React.Rea
         <form action={platformSignOut}><button type="submit" className="btn sm">{t("sign_out")}</button></form>
       </header>
       <main className="main" style={{ maxWidth: 1200, margin: "0 auto", width: "100%" }}>{children}</main>
+      <IdleSignOut action={platformSignOut} loginPath="/platform/login" labels={{ title: t("idle_title"), body: t("idle_body"), stay: t("idle_stay"), signOut: t("sign_out") }} />
     </div>
   );
 }

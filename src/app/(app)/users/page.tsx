@@ -7,6 +7,7 @@ import { rolesFor } from "@/lib/roles";
 import { ConfirmButton } from "@/components/editors";
 import { ErrorNote, PageHead } from "@/components/ui";
 import { changeRole, createUser, removeUser, resetPassword } from "./actions";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export const metadata = { title: "Users" };
 
@@ -48,7 +49,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Search
                     {self || u.createdBy === ctx.user.id ? (
                       <form action={resetPassword} className="row" style={{ gap: 6 }}>
                         <input type="hidden" name="userId" value={u.id} />
-                        <input name="password" id={`pw-${u.id}`} type="password" minLength={8} placeholder={t("new_password")} autoComplete="new-password" style={{ width: 160 }} required />
+                        <PasswordInput name="password" id={`pw-${u.id}`} minLength={8} placeholder={t("new_password")} autoComplete="new-password" style={{ width: 160 }} required show={t("pw_show")} hide={t("pw_hide")} />
                         <button type="submit" className="btn sm">{t("reset")}</button>
                       </form>
                     ) : null}
@@ -69,7 +70,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Search
           <div className="small muted">{t("add_user_help")}</div>
           <label className="f">{t("full_name")}<input id="u-name" name="name" required /></label>
           <label className="f">{t("username")}<input id="u-username" name="username" autoCapitalize="none" pattern="[a-zA-Z0-9._\-]{3,40}" required /></label>
-          <label className="f">{t("password")}<input id="u-password" name="password" type="password" minLength={8} autoComplete="new-password" required /></label>
+          <label className="f">{t("password")}<PasswordInput id="u-password" name="password" minLength={8} autoComplete="new-password" required show={t("pw_show")} hide={t("pw_hide")} /></label>
           <label className="f">{t("email_optional")}<input id="u-email" name="email" type="email" autoComplete="off" /></label>
           <label className="f">{t("role")}<select id="u-role" name="role" defaultValue={roles.includes("accountant") ? "accountant" : roles.includes("procurement") ? "procurement" : "viewer"}>{roleOptions}</select></label>
           <div><button type="submit" className="btn primary">{t("add_user")}</button></div>

@@ -124,9 +124,10 @@ export async function resetPassword(fd: FormData) {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
-export async function signOut() {
+/** Ends the session; after five idle minutes the page sends idle=1 so the sign-in page can say why. */
+export async function signOut(fd?: FormData) {
   await endSession();
-  redirect("/login");
+  redirect(fd?.get("idle") ? "/login?idle=1" : "/login");
 }
 
 export async function setLang(fd: FormData) {

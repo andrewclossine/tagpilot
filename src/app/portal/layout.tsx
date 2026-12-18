@@ -7,6 +7,7 @@ import { LanguagePicker } from "@/components/LanguagePicker";
 import { Logo } from "@/components/Logo";
 import { NavLinks } from "@/components/NavLinks";
 import { LegalFooter } from "@/components/LegalFooter";
+import { IdleSignOut } from "@/components/IdleSignOut";
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireSupplier();
@@ -26,6 +27,7 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       </aside>
       <main className="main">{children}<LegalFooter /></main>
+      <IdleSignOut action={signOut} loginPath="/login" labels={{ title: t("idle_title"), body: t("idle_body"), stay: t("idle_stay"), signOut: t("sign_out") }} />
     </div>
   );
 }

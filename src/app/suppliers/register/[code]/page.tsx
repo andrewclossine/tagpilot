@@ -8,6 +8,7 @@ import { companyByCode, EXPIRING, REQUIRED_DOCS } from "@/lib/suppliers";
 import { ErrorNote } from "@/components/ui";
 import { Logo } from "@/components/Logo";
 import { registerAction } from "./actions";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export const metadata = { title: "Supplier registration" };
 
@@ -64,8 +65,8 @@ export default async function SupplierRegisterPage({ params, searchParams }: { p
         <div className="fields">
           <label className="f">{t("sa_contact")}<input id="r-contact" name="contact" required /></label>
           <label className="f">{t("username")}<input id="r-username" name="username" autoCapitalize="none" pattern="[a-zA-Z0-9._\-]{3,40}" required /></label>
-          <label className="f">{t("password")}<input id="r-password" name="password" type="password" minLength={8} autoComplete="new-password" required /></label>
-          <label className="f">{t("reg_password2")}<input id="r-password2" name="password2" type="password" minLength={8} autoComplete="new-password" required /></label>
+          <label className="f">{t("password")}<PasswordInput id="r-password" name="password" minLength={8} autoComplete="new-password" required show={t("pw_show")} hide={t("pw_hide")} /></label>
+          <label className="f">{t("reg_password2")}<PasswordInput id="r-password2" name="password2" minLength={8} autoComplete="new-password" required show={t("pw_show")} hide={t("pw_hide")} /></label>
         </div>
         <div className="small muted">{t("reg_review_note")}</div>
         <button type="submit" className="btn primary">{t("reg_submit")}</button>

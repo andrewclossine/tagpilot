@@ -12,6 +12,7 @@ import { Logo } from "@/components/Logo";
 import { QuickBar, type NewGroup } from "@/components/QuickBar";
 import { LegalFooter } from "@/components/LegalFooter";
 import { InstallApp } from "@/components/InstallApp";
+import { IdleSignOut } from "@/components/IdleSignOut";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getCtx();
@@ -58,6 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {ctx.locked ? <div className="note bad row" style={{ marginBottom: 16 }}><span style={{ flex: 1 }}>{t("trial_over")}</span>{ctx.isAdmin ? <a className="btn primary sm" href="/billing">{t("billing_pay")}</a> : null}</div>
         : ctx.trialDaysLeft !== null && ctx.isAdmin ? <div className="note info small row" style={{ marginBottom: 16 }}><span style={{ flex: 1 }}>{t("trial_left").replace("{n}", String(ctx.trialDaysLeft))}</span><a className="btn sm" href="/billing">{t("billing_pay")}</a></div> : null}
       {children}
+      <IdleSignOut action={signOut} loginPath="/login" labels={{ title: t("idle_title"), body: t("idle_body"), stay: t("idle_stay"), signOut: t("sign_out") }} />
     </AppShell>
   );
 }

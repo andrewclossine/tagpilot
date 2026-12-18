@@ -5,6 +5,7 @@ import { getI18n } from "@/lib/i18n";
 import { sp, type SearchParams } from "@/lib/actions";
 import { ErrorNote } from "@/components/ui";
 import { Logo } from "@/components/Logo";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export const metadata = { title: "Choose your password" };
 
@@ -22,8 +23,8 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
         <h1>{t("pw_choose_title")}</h1>
         <p className="muted small" style={{ margin: 0 }}>{t("pw_choose_help").replace("{name}", user.name)}</p>
         <ErrorNote message={err(q("error"))} />
-        <label className="f">{t("new_password")}<input id="password" name="password" type="password" minLength={8} autoComplete="new-password" required /></label>
-        <label className="f">{t("confirm_password")}<input id="confirm" name="confirm" type="password" minLength={8} autoComplete="new-password" required /></label>
+        <label className="f">{t("new_password")}<PasswordInput id="password" name="password" minLength={8} autoComplete="new-password" required show={t("pw_show")} hide={t("pw_hide")} /></label>
+        <label className="f">{t("confirm_password")}<PasswordInput id="confirm" name="confirm" minLength={8} autoComplete="new-password" required show={t("pw_show")} hide={t("pw_hide")} /></label>
         <button type="submit" className="btn primary">{t("pw_choose_btn")}</button>
         <button type="submit" formAction={signOut} formNoValidate className="btn ghost sm">{t("sign_out")}</button>
       </form>

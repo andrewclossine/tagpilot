@@ -32,7 +32,7 @@ export async function platformSignIn(fd: FormData) {
   redirect("/platform");
 }
 
-export async function platformSignOut() {
+export async function platformSignOut(fd?: FormData) {
   await endPlatformSession();
-  redirect("/platform/login");
+  redirect(fd?.get("idle") ? "/platform/login?idle=1" : "/platform/login");
 }

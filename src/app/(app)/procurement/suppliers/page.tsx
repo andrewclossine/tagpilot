@@ -6,6 +6,7 @@ import { sp, type SearchParams } from "@/lib/actions";
 import { ConfirmButton } from "@/components/editors";
 import { Empty, ErrorNote, PageHead } from "@/components/ui";
 import { createSupplierAccount, removeSupplierAccount, resetSupplierPassword } from "../actions";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export const metadata = { title: "Supplier accounts" };
 
@@ -41,7 +42,7 @@ export default async function SupplierAccountsPage({ searchParams }: { searchPar
                   <td>
                     <form action={resetSupplierPassword} className="row" style={{ gap: 6 }}>
                       <input type="hidden" name="userId" value={u.id} />
-                      <input name="password" id={`spw-${u.id}`} type="password" minLength={8} placeholder={t("new_password")} autoComplete="new-password" style={{ width: 160 }} required />
+                      <PasswordInput name="password" id={`spw-${u.id}`} minLength={8} placeholder={t("new_password")} autoComplete="new-password" style={{ width: 160 }} required show={t("pw_show")} hide={t("pw_hide")} />
                       <button type="submit" className="btn sm">{t("reset")}</button>
                     </form>
                   </td>
@@ -71,7 +72,7 @@ export default async function SupplierAccountsPage({ searchParams }: { searchPar
           <div className="fields">
             <label className="f">{t("sa_contact")}<input id="s-name" name="name" required /></label>
             <label className="f">{t("username")}<input id="s-username" name="username" autoCapitalize="none" pattern="[a-zA-Z0-9._\-]{3,40}" required /></label>
-            <label className="f">{t("password")}<input id="s-password" name="password" type="password" minLength={8} autoComplete="new-password" required /></label>
+            <label className="f">{t("password")}<PasswordInput id="s-password" name="password" minLength={8} autoComplete="new-password" required show={t("pw_show")} hide={t("pw_hide")} /></label>
             <label className="f">{t("email_optional")}<input id="s-email" name="email" type="email" autoComplete="off" /></label>
           </div>
           <div><button type="submit" className="btn primary">{t("sa_add")}</button></div>

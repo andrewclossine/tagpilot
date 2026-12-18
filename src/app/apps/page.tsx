@@ -7,6 +7,7 @@ import { signOut } from "@/app/session-actions";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { AppIcon } from "@/components/AppIcon";
 import { Logo } from "@/components/Logo";
+import { IdleSignOut } from "@/components/IdleSignOut";
 
 export const metadata = { title: "Apps" };
 
@@ -25,6 +26,7 @@ export default async function AppsPage() {
         <LanguagePicker lang={lang} />
         <form action={signOut}><button type="submit" className="btn sm">{t("sign_out")}</button></form>
       </header>
+      <IdleSignOut action={signOut} loginPath="/login" labels={{ title: t("idle_title"), body: t("idle_body"), stay: t("idle_stay"), signOut: t("sign_out") }} />
       <main className="launcher-main">
         {ctx.locked ? <div className="note bad">{t("trial_over")}</div> : null}
         <h1>{t("apps_title")}</h1>
